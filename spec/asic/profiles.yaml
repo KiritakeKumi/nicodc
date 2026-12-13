@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: CERN-OHL-S-2.0 OR LicenseRef-NICOWORKS-Commercial
+# Copyright (c) 2026 Kiritake Kumi
+
+# nicodc ICS55 (ICsprout 55nm LL-ULP 1P6M) ASIC Tapeout Profiles & Area/Cost Model
+schema_version: 1
+process:
+  name: icsprout55
+  node_nm: 55
+  metal_stack: 1P6M
+  stdcell_lib: ICsprout55_9TSVT_basic
+  track_height_um: 1.8
+  # Standard 55nm 9T LL-ULP physical calibration metrics
+  nand2_area_um2: 1.62          # 9T (1.8um) x 0.90um typical 55nm 9T NAND2X1
+  dff_area_um2: 8.64            # ~5.3x NAND2 equivalent
+  dsp_mac18x18_ge: 1650         # Equivalent gates per 18x18 MAC
+  alut_to_ge: 8.5               # Empirical Arria 10 ALUT -> ASIC NAND2 GE
+  ff_to_ge: 5.5                 # Empirical FF -> ASIC NAND2 GE
+  logic_utilization: 0.72       # Target P&R core density (conservative for 1P6M 55nm)
+  sram_macro_density_um2_per_bit:
+    small_lt_16kb: 1.45         # High periphery overhead for small macros (e.g., 128x36b, 256x64b)
+    medium_16kb_64kb: 0.85      # Medium macros (e.g., 1024x97b, 2048x44b)
+    large_ge_64kb: 0.60         # Large macros (e.g., 8-line t64k untile buffer)
+  hard_macros:
+    ics55_ecos_pll_mm2: 0.024   # 200um x 120um (silicon-verified ICS55 ECOS PLL)
+    por_bgr_mm2: 0.015          # Analog POR + bandgap reference
+    efuse_otp_2kb_mm2: 0.030    # 2Kb OTP/eFuse block
+    pvt_sensor_mm2: 0.010       # Temperature/voltage monitor
+  pad_ring:
+    io_pad_depth_um: 180.0      # Wire-bond IO pad + power ring depth per side
+    io_pad_pitch_um: 55.0       # Minimum wire-bond pad pitch
+    seal_ring_margin_um: 40.0   # Scribe/seal ring per side
+  mpw_pricing:
+    unit_price_cny_per_mm2: 30000
+
+profiles:
+  MPW_BASIC:
+    profile_id: 1
+    description: "Shared-die MPW basic display IP (co-integrated with partner CPU on ICS55)"
+    max_resolution: "1920x1080@60"
+    ppc: 1
+    num_planes: 2               # Primary (P0) + Hardware Cursor (P3/P1)
+    has_plane_lut: false        # CRTC Degamma/Gamma LUTs only (cuts 80% LUT SRAMs)
+    has_scaler: false           # No 8x4 polyphase scaler (saves 44KB linebuf + DSPs)
+    has_writeback: true         # Optional; keep for silicon bring-up/CRC self-test
+    has_t64k: true              # Direct t64k address math
+    has_t64k_linebuf: false     # 64B mini-cache only (saves 60-240KB SRAM)
+    has_dpi_out: true           # 16-bit DDR / 24-bit SDR DPI -> external HDMI TX bridge
+    has_qsfp_phy: false
+    prefetch_fifo_depth: 512    # 512 x 64-bit (4 KiB) per active plane for shared-bus latency
+    disp_fifo_depth: 512        # 512 x 97-bit (~6 KiB) async bridge FIFO
+    memory_modes: ["SYS_DIRECT", "LOCAL_VRAM"]
+    pad_count_macro_only: 0     # Co-integrated inside partner SoC (only adds ~24 DPI+I2C+HPD pads)
+    shared_die_added_pads: 28   # 16b DDR DPI (20) + I2C (2) + HPD (1) + PixClk/Misc (5)
+
+  FULL:
+    profile_id: 0
+    description: "Standalone ICS55 Display Controller ASIC (4 planes, YUV+8x4 Scaler, Dual Mem Mode)"
+    max_resolution: "1920x1080@60"
+    ppc: 1
+    num_planes: 4               # Primary + Overlay0 + YUV/Scaler Overlay1 + Cursor
+    has_plane_lut: true         # Merged 2-bank 128x36b LUTs (cuts 60 -> 20 SRAMs)
+    has_scaler: true            # 8x4 64-phase polyphase FIR scaler (MAX_DST_W=2048)
+    has_writeback: true
+    has_t64k: true
+    has_t64k_linebuf: true      # 8-line untile buffer for P0/P2 (or configurable depth)
+    has_dpi_out: true           # 24-bit SDR / 16-bit DDR / 12-bit DDR DPI
+    has_qsfp_phy: false
+    prefetch_fifo_depth: 512    # 512 x 64-bit (4 KiB) per plane
+    disp_fifo_depth: 1024       # 1024 x 97-bit (~12 KiB) async bridge FIFO
+    sg_dma_fifo_depth: 512      # 512 x 128-bit (8 KiB) AXI SG DMA FIFO
+    memory_modes: ["LOCAL_VRAM", "SYS_DIRECT"]
+    standalone_total_pads: 116  # 28 DPI+I2C+HPD + 36 ParHost/HostBus + 24 LocalMem + 10 JTAG/SPI/Clk/Rst + 18 VDD/VSS

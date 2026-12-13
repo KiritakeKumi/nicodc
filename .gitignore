@@ -1,0 +1,63 @@
+# Quartus Prime Pro / Arria 10 build artifacts
+syn/**/build/
+fpga/**/build/
+output_files/
+qdb/
+dni/
+db/
+incremental_db/
+tmp-clearbox/
+greybox_tmp/
+*.sof
+*.pof
+*.jic
+*.rbf
+*.qdb
+*.rpt
+*.sld
+*.sopcinfo
+*.smsg
+*.summary
+*.done
+*.jdi
+*.pin
+*.qws
+*.bak
+*_assignment_defaults.qdf
+*.cmp
+*.sip
+*.spd
+
+# CMake / C++ / Verilator build & simulation outputs
+build/
+out/
+obj_dir/
+obj_dir*/
+sim/**/obj_dir*/
+*.vcd
+*.fst
+*.ghw
+*.log
+*.exe
+
+# Linux kernel module build artifacts
+sw/**/*.ko
+sw/**/*.o
+sw/**/*.mod
+sw/**/*.mod.c
+sw/**/*.symvers
+sw/**/*.order
+sw/**/.*.cmd
+sw/nicodc/nicodc_kms_test
+sw/nicodc/test_cru_calc
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

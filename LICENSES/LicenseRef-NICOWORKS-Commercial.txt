@@ -1,0 +1,11 @@
+NICOWORKS / nicodc Commercial License Reference
+Copyright (c) 2026 Kiritake Kumi. All rights reserved.
+
+This file is dual-licensed under:
+  1. CERN Open Hardware Licence Version 2 - Strongly Reciprocal (CERN-OHL-S-2.0), OR
+  2. A separate written Commercial License granted by Kiritake Kumi.
+
+To obtain a Commercial License for proprietary or closed-source FPGA, ASIC,
+or SoC products without CERN-OHL-S-2.0 reciprocal source-disclosure
+obligations, see LICENSE-COMMERCIAL.md in the root of this repository or
+contact root@niconiconi.us.

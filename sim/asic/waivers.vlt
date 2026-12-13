@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: CERN-OHL-S-2.0 OR LicenseRef-NICOWORKS-Commercial
+// Copyright (c) 2026 Kiritake Kumi
+
+`verilator_config
+// Waive unused package constants in auto-generated register package
+lint_off -rule UNUSEDPARAM -file "*nicodc_regs_pkg.sv"
+// Waive simulation-only SRAM random-init loop variable in primitive wrapper
+lint_off -rule UNUSEDSIGNAL -file "*nicodc_prim_ram_2p.sv" -match "*idx*"

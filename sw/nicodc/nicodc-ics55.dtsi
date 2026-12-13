@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-2.0 OR MIT
+// Copyright (c) 2026 Kiritake Kumi
+/*
+ * nicodc-ics55.dtsi - Device Tree binding example for NICOWORKS nicodc ICS55
+ *                     Shared-die MPW SoC Display Macro (ICsprout 55nm LL-ULP)
+ *
+ * Integrate this fragment into your SoC board .dts and adjust base addresses,
+ * interrupt numbers, clock phandles, and the external DPI->HDMI bridge I2C bus
+ * (e.g. Lattice Sil9022A, Analog Devices ADV7513, or Lontium LT8618).
+ */
+
+/ {
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* Optional dedicated CMA pool for zero-copy Direct System Memory scanout */
+		nicodc_cma: display-cma@b0000000 {
+			compatible = "shared-dma-pool";
+			reusable;
+			reg = <0x0 0xb0000000 0x0 0x04000000>; /* 64 MiB */
+		};
+	};
+
+	soc {
+		#address-cells = <2>;
+		#size-cells = <2>;
+
+		nicodc: display-controller@50000000 {
+			compatible = "nicoworks,nicodc-ics55", "nicoworks,nicodc-ics55-mpw";
+			/* 0x0000..0x1FFF core, 0x2000 CRU, 0x2100 SG_DMA, 0x2200 CHIP_SYS */
+			reg = <0x0 0x50000000 0x0 0x4000>;
+			reg-names = "mmio";
+
+			/* Single combined level-high interrupt from nicodc_core */
+			interrupts = <0 42 4>; /* GIC_SPI 42 IRQ_TYPE_LEVEL_HIGH */
+
+			/*
+			 * Optional clocks:
+			 *   "core" : AXI/display pipeline clock (e.g. 150-200 MHz)
+			 *   "ref"  : Crystal reference feeding internal ICS55 ECOS PLL (e.g. 27 MHz)
+			 *   "pix"  : Optional external SoC pixel clock if CRU PLL is bypassed
+			 */
+			clocks = <&soc_clk 10>, <&xtal_27m>;
+			clock-names = "core", "ref";
+			nicoworks,ref-clock-hz = <27000000>;
+
+			/* Direct System Memory scanout (no external VRAM required on MPW SoC) */
+			memory-region = <&nicodc_cma>;
+			dma-coherent;
+			nicoworks,mem-mode = "sys-direct";
+
+			/*
+			 * Parallel DPI output mode:
+			 *   "rgb12-ddr"     : ~20 pins (default for MPW_BASIC pin-limited die)
+			 *   "yuv422-16-ddr" : ~20 pins YUV422 DDR
+			 *   "rgb24-sdr"     : 28 pins full 24-bit SDR (default for FULL)
+			 */
+			nicoworks,dpi-mode = "rgb12-ddr";
+
+			port {
+				nicodc_dpi_out: endpoint {
+					remote-endpoint = <&hdmi_bridge_in>;
+				};
+			};
+		};
+
+		/*
+		 * Example external DPI->HDMI transmitter bridge on SoC I2C bus
+		 * (Alternatively, connect the bridge to nicodc's built-in PHY_I2C bus.)
+		 */
+		i2c0: i2c@50010000 {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* Example 1: Silicon Image / Lattice Sil9022A */
+			hdmi_bridge: hdmi-transmitter@39 {
+				compatible = "sil,sii9022";
+				reg = <0x39>;
+				/* interrupt-parent = <&gpio0>; interrupts = <12 8>; */
+
+				ports {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					port@0 {
+						reg = <0>;
+						hdmi_bridge_in: endpoint {
+							remote-endpoint = <&nicodc_dpi_out>;
+						};
+					};
+
+					port@1 {
+						reg = <1>;
+						hdmi_bridge_out: endpoint {
+							remote-endpoint = <&hdmi_con_in>;
+						};
+					};
+				};
+			};
+
+			/*
+			 * Example 2 (commented): Analog Devices ADV7513 / Lontium LT8618
+			 *
+			 * hdmi_bridge_adv: hdmi-transmitter@3d {
+			 *     compatible = "adi,adv7513";
+			 *     reg = <0x3d>;
+			 *     adi,input-depth = <8>;
+			 *     adi,input-colorspace = "rgb";
+			 *     adi,input-clock = "2x"; // for RGB12 DDR
+			 *     adi,input-style = <1>;
+			 *     adi,input-justification = "evenly";
+			 * };
+			 */
+		};
+	};
+
+	hdmi_con: hdmi-connector {
+		compatible = "hdmi-connector";
+		type = "a";
+
+		port {
+			hdmi_con_in: endpoint {
+				remote-endpoint = <&hdmi_bridge_out>;
+			};
+		};
+	};
+};

@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: CERN-OHL-S-2.0 OR LicenseRef-NICOWORKS-Commercial
+// Copyright (c) 2026 Kiritake Kumi
+
+`verilator_config
+// Waive unused package constants strictly in auto-generated register package
+lint_off -rule UNUSEDPARAM -file "*nicodc_regs_pkg.sv"

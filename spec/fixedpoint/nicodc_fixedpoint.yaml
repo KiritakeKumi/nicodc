@@ -1,0 +1,269 @@
+# SPDX-License-Identifier: CERN-OHL-S-2.0 OR LicenseRef-NICOWORKS-Commercial
+# Copyright (c) 2026 Kiritake Kumi
+
+# nicodc Fixed-Point Arithmetic, Untiling, Dithering & CRC Specification (D0-03 draft)
+# Frozen bit-exact reference shared by the C++17 golden model (model/) and RTL (rtl/).
+# Any change to rounding, bit widths, or CRC polynomial invalidates golden CRC baselines.
+
+schema_version: 1
+spec_version: "0.1"
+project: nicodc
+status: draft
+date: "2026-12-11"
+
+internal_representation:
+  color_format: U0.12
+  color_bits: 12
+  color_min: 0
+  color_max: 4095
+  alpha_format: U0.8
+  alpha_bits: 8
+  alpha_min: 0
+  alpha_max: 255
+  rounding_convention:
+    name: round_half_up_arithmetic
+    formula: "floor((val + (1 << (shift - 1))) / (1 << shift))"
+    note: "Exact two's-complement arithmetic right shift after adding 2^(shift-1). Matches SystemVerilog ($signed(val) + (1 <<< (shift-1))) >>> shift."
+
+pixel_unpack:
+  endianness: little_endian
+  bit_replication_to_u0_12:
+    from_5bit: "(v << 7) | (v << 2) | (v >> 3)"
+    from_6bit: "(v << 6) | v"
+    from_8bit: "(v << 4) | (v >> 4)"
+    from_10bit: "(v << 2) | (v >> 8)"
+  alpha_expansion_to_u0_8:
+    from_2bit: "(a << 6) | (a << 4) | (a << 2) | a"
+    opaque_default: 255
+  formats:
+    XRGB8888:
+      code: 0
+      planes: 1
+      eb: [4]
+      bits: {r: "[23:16]", g: "[15:8]", b: "[7:0]", a: "const 255"}
+      expand: rgb_bit_replication
+    ARGB8888:
+      code: 1
+      planes: 1
+      eb: [4]
+      bits: {a: "[31:24]", r: "[23:16]", g: "[15:8]", b: "[7:0]"}
+      expand: rgb_bit_replication
+    XBGR8888:
+      code: 2
+      planes: 1
+      eb: [4]
+      bits: {b: "[23:16]", g: "[15:8]", r: "[7:0]", a: "const 255"}
+      expand: rgb_bit_replication
+    ABGR8888:
+      code: 3
+      planes: 1
+      eb: [4]
+      bits: {a: "[31:24]", b: "[23:16]", g: "[15:8]", r: "[7:0]"}
+      expand: rgb_bit_replication
+    RGB565:
+      code: 4
+      planes: 1
+      eb: [2]
+      bits: {r: "[15:11]", g: "[10:5]", b: "[4:0]", a: "const 255"}
+      expand: rgb_bit_replication
+    XRGB2101010:
+      code: 5
+      planes: 1
+      eb: [4]
+      bits: {r: "[29:20]", g: "[19:10]", b: "[9:0]", a: "const 255"}
+      expand: rgb_bit_replication
+    ARGB2101010:
+      code: 6
+      planes: 1
+      eb: [4]
+      bits: {a: "[31:30]", r: "[29:20]", g: "[19:10]", b: "[9:0]"}
+      expand: rgb_bit_replication
+    NV12:
+      code: 7
+      planes: 2
+      eb: [1, 2]
+      subsampling: "4:2:0"
+      chroma_coord: "(x >> 1, y >> 1)"
+      plane0: "Y8 in byte[0], shifted to 12-bit as (Y8 << 4) so neutral 128 == 2048."
+      plane1: "Interleaved U8 (byte[0]) and V8 (byte[1]), each shifted to 12-bit as (C8 << 4)."
+      alpha: "const 255"
+    P010:
+      code: 8
+      planes: 2
+      eb: [2, 4]
+      subsampling: "4:2:0"
+      chroma_coord: "(x >> 1, y >> 1)"
+      plane0: "MSB-aligned 10-bit Y in u16[15:6], mapped to 12-bit as (raw16 >> 4) & 0xFFC == (Y10 << 2)."
+      plane1: "Interleaved MSB-aligned 10-bit U (u16[0]) and V (u16[1]), each mapped to 12-bit as (raw16 >> 4) & 0xFFC."
+      alpha: "const 255"
+
+yuv_to_rgb_csc:
+  coeff_format: S2.12
+  coeff_bits: 15
+  coeff_storage: int16_t
+  coeff_scale: 4096
+  offset_format: S12
+  offset_range: [-2048, 2047]
+  offset_storage: int16_t
+  formula:
+    - "in_adj[j] = int32(in[j]) + int32(offset[j])   for j in {0, 1, 2}"
+    - "acc[i] = sum_{j=0..2} int64(coeff[i][j]) * int64(in_adj[j])"
+    - "out[i] = clamp(round_half_up_arith(acc[i], 12), 0, 4095)"
+  reference_matrices:
+    bt709_limited:
+      description: "ITU-R BT.709 limited range (Y in [16..235]<<4, Cb/Cr in [16..240]<<4 -> RGB [0..4095])."
+      offset: [-256, -2048, -2048]
+      coeff:
+        - [4787,     0,  7371]
+        - [4787,  -877, -2191]
+        - [4787,  8684,     0]
+    bt709_full:
+      description: "ITU-R BT.709 full range (Y in [0..255]<<4, Cb/Cr in [0..255]<<4 -> RGB [0..4095])."
+      offset: [0, -2048, -2048]
+      coeff:
+        - [4111,     0,  6474]
+        - [4111,  -770, -1924]
+        - [4111,  7627,     0]
+    bt601_limited:
+      description: "ITU-R BT.601 limited range (Y in [16..235]<<4, Cb/Cr in [16..240]<<4 -> RGB [0..4095])."
+      offset: [-256, -2048, -2048]
+      coeff:
+        - [4787,     0,  6562]
+        - [4787, -1611, -3342]
+        - [4787,  8293,     0]
+
+lut_1d:
+  entries: 256
+  entry_format: U0.12
+  interpolation: piecewise_linear
+  formula:
+    - "idx = x >> 4                        # 0..255"
+    - "frac = x & 0xF                      # 0..15"
+    - "y0 = lut[idx]"
+    - "y1 = (idx == 255) ? lut[255] : lut[idx + 1]"
+    - "delta = int32(y1) - int32(y0)"
+    - "out = clamp(int32(y0) + round_half_up_arith(delta * frac, 4), 0, 4095)"
+  identity_entry: "lut[i] = (i << 4) | (i >> 4)   # maps 0->0, 255->4095"
+
+ctm_3x3:
+  coeff_format: S3.12
+  coeff_bits: 16
+  coeff_storage: int16_t
+  coeff_scale: 4096
+  formula:
+    - "acc[i] = sum_{j=0..2} int64(coeff[i][j]) * int64(in[j])"
+    - "out[i] = clamp(round_half_up_arith(acc[i], 12), 0, 4095)"
+
+polyphase_scaler:
+  plane: PLANE2
+  taps_h: 8
+  taps_v: 4
+  phases: 64
+  coeff_format: S1.10
+  coeff_bits: 12
+  coeff_storage: int16_t
+  coeff_scale: 1024
+  step_format: U4.16
+  scale_range: [0.5, 4.0]
+  border_mode: clamp_to_edge
+  pass_order: horizontal_then_vertical
+  coordinate_math:
+    - "pos_u16 = (uint64(dst_coord) * step) + (uint64(init_phase) << 8)"
+    - "base_int = int32(pos_u16 >> 16)"
+    - "phase = uint32((pos_u16 >> 10) & 0x3F)    # top 6 fractional bits"
+  tap_indexing:
+    h_tap_offset: "base_int + (t - 3)   for t in 0..7, clamped to [0, src_w - 1]"
+    v_tap_offset: "base_int + (t - 1)   for t in 0..3, clamped to [0, src_h - 1]"
+  rounding:
+    - "acc = sum_t int64(coeff[phase][t]) * int64(sample[t])"
+    - "rgb_out = clamp(round_half_up_arith(acc, 10), 0, 4095)"
+    - "alpha_out = clamp(round_half_up_arith(acc, 10), 0, 255)"
+
+alpha_compositor:
+  canvas_init: "BG_COLOR 10-bit channels bit-replicated to U0.12: (c10 << 2) | (c10 >> 8)."
+  plane_order: "Ascending zpos (0..3); ties broken by ascending plane index (0 < 1 < 2 < 3)."
+  alpha_u8_to_u9:
+    formula: "a256 = uint32(a8) + (uint32(a8) >> 7)"
+    property: "Maps 0 -> 0 and 255 -> 256 so unity alpha and zero alpha are bit-exact without division."
+  modes:
+    PREMULTIPLIED:
+      code: 0
+      formula:
+        - "ga256 = ga + (ga >> 7)"
+        - "pa256 = pa + (pa >> 7)"
+        - "eff_a256 = (pa256 * ga256 + 128) >> 8"
+        - "fg_scaled = (fg * ga256 + 128) >> 8"
+        - "out = clamp(fg_scaled + ((bg * (256 - eff_a256) + 128) >> 8), 0, 4095)"
+    COVERAGE:
+      code: 1
+      formula:
+        - "ga256 = ga + (ga >> 7)"
+        - "pa256 = pa + (pa >> 7)"
+        - "eff_a256 = (pa256 * ga256 + 128) >> 8"
+        - "out = clamp((fg * eff_a256 + bg * (256 - eff_a256) + 128) >> 8, 0, 4095)"
+    NONE:
+      code: 2
+      formula:
+        - "ga256 = ga + (ga >> 7)"
+        - "out = clamp((fg * ga256 + bg * (256 - ga256) + 128) >> 8, 0, 4095)"
+
+dithering:
+  algorithm: ordered_bayer_4x4
+  matrix:
+    - [ 0,  8,  2, 10]
+    - [12,  4, 14,  6]
+    - [ 3, 11,  1,  9]
+    - [15,  7, 13,  5]
+  modes:
+    BPC8:
+      code: 0
+      enabled: "out8 = min(255, (val12 + B[y & 3][x & 3]) >> 4)"
+      disabled: "out8 = val12 >> 4"
+      note: "Preserves 8-bit bit-replicated values exactly when disabled, and preserves 0 and 255 exactly when enabled."
+    BPC6:
+      code: 1
+      enabled: "b6 = (B[y & 3][x & 3] << 2) | (B[y & 3][x & 3] >> 2); out6 = min(63, (val12 + b6) >> 6); out8 = (out6 << 2) | (out6 >> 4)"
+      disabled: "out6 = val12 >> 6; out8 = (out6 << 2) | (out6 >> 4)"
+    BPC10:
+      code: 2
+      enabled: "out10 = val12 >> 2"
+      disabled: "out10 = val12 >> 2"
+
+crc32:
+  standard: IEEE_802_3
+  poly_reflected: 0xEDB88320
+  init: 0xFFFFFFFF
+  final_xor: 0xFFFFFFFF
+  channels: [R, G, B]
+  scan_order: "Active pixels only: for y in 0..V_ACTIVE-1, for x in 0..H_ACTIVE-1."
+  tap_point: "Post-dither CRTC output (identical values sent to DVI TMDS / Writeback)."
+  sample_encoding:
+    width_bits: 16
+    endianness: little_endian
+    description: "Each channel's post-dither integer value (0..255 for 8/6 bpc, 0..1023 for 10 bpc) is zero-extended to uint16_t and fed as 2 bytes: low byte (v & 0xFF) then high byte ((v >> 8) & 0xFF)."
+
+t64k_layout:
+  reference: "nicogpu spec/desc/DESCRIPTORS.md section 6"
+  tile_bytes: 65536
+  micro_bytes: 256
+  shapes_2d:
+    1: {tile: [256, 256], micro: [16, 16], morton_bits: "x0 y0 x1 y1 x2 y2 x3 y3"}
+    2: {tile: [256, 128], micro: [16,  8], morton_bits: "x0 y0 x1 y1 x2 y2 x3"}
+    4: {tile: [128, 128], micro: [ 8,  8], morton_bits: "x0 y0 x1 y1 x2 y2"}
+    8: {tile: [128,  64], micro: [ 8,  4], morton_bits: "x0 y0 x1 y1 x2"}
+    16: {tile: [ 64,  64], micro: [ 4,  4], morton_bits: "x0 y0 x1 y1"}
+  morton_rule: "Interleave coordinate bits from bit 0 upward (x0, y0, x1, y1, ...), skipping any dimension whose bit width ilog2(micro_dim) is exhausted."
+  tail_rule: "A 2D surface with width < tile_w or height < tile_h is in mip-tail mode: micro-tiles are laid out row-major directly across ceil(w/mw) x ceil(h/mh) with 256 B alignment."
+  non_tail_formula:
+    - "tile_grid_x = ceil(w / tw)"
+    - "ti = (y / th) * tile_grid_x + (x / tw)"
+    - "mi = ((y % th) / mh) * (tw / mw) + ((x % tw) / mw)"
+    - "offset = ti * 65536 + mi * 256 + morton_2d(x % mw, y % mh, mw, mh) * eb"
+  tail_formula:
+    - "micro_grid_x = ceil(w / mw)"
+    - "mi = (y / mh) * micro_grid_x + (x / mw)"
+    - "offset = mi * 256 + morton_2d(x % mw, y % mh, mw, mh) * eb"
+  alignment:
+    non_tail_base_va: 65536
+    tail_base_va: 256
+    linear_base_va: 256

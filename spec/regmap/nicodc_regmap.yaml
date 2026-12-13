@@ -1,0 +1,1444 @@
+# SPDX-License-Identifier: CERN-OHL-S-2.0 OR LicenseRef-NICOWORKS-Commercial
+# Copyright (c) 2026 Kiritake Kumi
+
+# nicodc BAR2 MMIO Register Map Specification (D0-02 draft)
+# Single source of truth for C/C++ headers (NICODC_*) and SystemVerilog packages (nicodc_regs_pkg).
+# 32-bit little-endian MMIO registers grouped into 4 KiB aligned windows and 256 B sub-blocks.
+
+schema_version: 1
+spec_version: "0.2"
+project: nicodc
+prefix: NICODC
+reg_width: 32
+window_align: 0x1000
+plane_stride: 0x0100
+plane_base: 0x0400
+num_planes: 4
+
+enums:
+  pixel_format:
+    XRGB8888: 0
+    ARGB8888: 1
+    XBGR8888: 2
+    ABGR8888: 3
+    RGB565: 4
+    XRGB2101010: 5
+    ARGB2101010: 6
+    NV12: 7
+    P010: 8
+  modifier:
+    LINEAR: 0
+    T64K: 1
+  blend_mode:
+    PREMULTIPLIED: 0
+    COVERAGE: 1
+    NONE: 2
+  wb_format:
+    XRGB8888: 0
+    ARGB2101010: 1
+  out_bpc:
+    BPC8: 0
+    BPC6: 1
+    BPC10: 2
+  pattern_mode:
+    SOLID: 0
+    COLOR_BARS: 1
+    CHECKER: 2
+    RAMP: 3
+  oversample_factor:
+    X1: 1
+    X2: 2
+    X4: 4
+    X5: 5
+  dpi_mode:
+    RGB24_SDR: 0
+    RGB12_DDR: 1
+    YUV422_16_DDR: 2
+  mem_route:
+    LOCAL_VRAM: 0
+    SYS_DIRECT: 1
+  profile_id:
+    FULL: 0
+    MPW_BASIC: 1
+
+blocks:
+  - name: GLOBAL
+    base: 0x0000
+    size: 0x0100
+    description: Global identification, capabilities, interrupts, and reset control.
+    registers:
+      - name: ID
+        offset: 0x00
+        access: RO
+        reset: 0x4E444330
+        shadowed: false
+        description: ASCII magic identifier "NDC0" (0x4E444330).
+        fields:
+          - {name: MAGIC, msb: 31, lsb: 0, access: RO, description: "Fixed ASCII 'NDC0'."}
+
+      - name: VERSION
+        offset: 0x04
+        access: RO
+        reset: 0x00010000
+        shadowed: false
+        description: Hardware IP version (major.minor.patch).
+        fields:
+          - {name: PATCH, msb: 7, lsb: 0, access: RO, description: "Patch revision."}
+          - {name: MINOR, msb: 15, lsb: 8, access: RO, description: "Minor revision."}
+          - {name: MAJOR, msb: 31, lsb: 16, access: RO, description: "Major revision."}
+
+      - name: CAPS
+        offset: 0x08
+        access: RO
+        reset: 0x0000F141
+        shadowed: false
+        description: Static hardware capability discovery register.
+        fields:
+          - {name: NUM_CRTCS, msb: 3, lsb: 0, access: RO, description: "Number of CRTCs (1)."}
+          - {name: NUM_PLANES, msb: 7, lsb: 4, access: RO, description: "Number of planes per CRTC (2 or 4)."}
+          - {name: PPC, msb: 11, lsb: 8, access: RO, description: "Pixels per clock (1, 2, or 4)."}
+          - {name: HAS_T64K, msb: 12, lsb: 12, access: RO, description: "1 = nicogpu t64k untiling supported."}
+          - {name: HAS_YUV_SCALER, msb: 13, lsb: 13, access: RO, description: "1 = Overlay1 YUV+polyphase scaler present."}
+          - {name: HAS_WRITEBACK, msb: 14, lsb: 14, access: RO, description: "1 = Writeback DMA supported."}
+          - {name: HAS_CRC, msb: 15, lsb: 15, access: RO, description: "1 = Per-channel CRC-32 engine present."}
+          - {name: HAS_QSFP_PHY, msb: 16, lsb: 16, access: RO, description: "1 = QSFP-HDMI PHY control block present."}
+          - {name: HAS_DPI_OUT, msb: 17, lsb: 17, access: RO, description: "1 = Parallel DPI SDR/DDR display output present (ICS55 ASIC)."}
+          - {name: HAS_LOCAL_VRAM, msb: 18, lsb: 18, access: RO, description: "1 = Local VRAM path supported."}
+          - {name: HAS_SYS_DIRECT, msb: 19, lsb: 19, access: RO, description: "1 = Direct system-memory scanout supported."}
+          - {name: HAS_PLANE_LUT, msb: 20, lsb: 20, access: RO, description: "1 = Per-plane Degamma/Gamma 1D LUTs present."}
+          - {name: HAS_T64K_LINEBUF, msb: 21, lsb: 21, access: RO, description: "1 = 8-line t64k untile buffer present."}
+          - {name: PROFILE_ID, msb: 23, lsb: 22, access: RO, description: "0=FULL, 1=MPW_BASIC."}
+
+      - name: IRQ_STATUS
+        offset: 0x0C
+        access: RW1C
+        reset: 0x00000000
+        shadowed: false
+        description: Interrupt status flags (write 1 to clear).
+        fields:
+          - {name: VBLANK, msb: 0, lsb: 0, access: RW1C, description: "CRTC0 start-of-vblank interrupt."}
+          - {name: VLINE, msb: 1, lsb: 1, access: RW1C, description: "CRTC0 programmable scanline match interrupt."}
+          - {name: UNDERFLOW, msb: 2, lsb: 2, access: RW1C, description: "CRTC0 pixel FIFO underflow detected."}
+          - {name: WB_DONE, msb: 3, lsb: 3, access: RW1C, description: "Writeback frame capture completed."}
+          - {name: HPD_CHANGE, msb: 4, lsb: 4, access: RW1C, description: "Debounced HPD state edge detected."}
+          - {name: I2C_DONE, msb: 5, lsb: 5, access: RW1C, description: "Bus 1 I2C transaction completed."}
+          - {name: RECFG_DONE, msb: 6, lsb: 6, access: RW1C, description: "Avalon-MM PHY/fPLL reconfig completed."}
+          - {name: BUS_ERR, msb: 7, lsb: 7, access: RW1C, description: "AXI read/write bus error or timeout detected."}
+          - {name: SG_DMA_DONE, msb: 8, lsb: 8, access: RW1C, description: "Standalone SG DMA batch completed."}
+          - {name: WDOG_TIMEOUT, msb: 9, lsb: 9, access: RW1C, description: "Bus watchdog timeout event."}
+
+      - name: IRQ_ENABLE
+        offset: 0x10
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Interrupt enable mask (bit positions match IRQ_STATUS).
+        fields:
+          - {name: VBLANK, msb: 0, lsb: 0, access: RW, description: "Enable VBLANK IRQ."}
+          - {name: VLINE, msb: 1, lsb: 1, access: RW, description: "Enable VLINE IRQ."}
+          - {name: UNDERFLOW, msb: 2, lsb: 2, access: RW, description: "Enable UNDERFLOW IRQ."}
+          - {name: WB_DONE, msb: 3, lsb: 3, access: RW, description: "Enable WB_DONE IRQ."}
+          - {name: HPD_CHANGE, msb: 4, lsb: 4, access: RW, description: "Enable HPD_CHANGE IRQ."}
+          - {name: I2C_DONE, msb: 5, lsb: 5, access: RW, description: "Enable I2C_DONE IRQ."}
+          - {name: RECFG_DONE, msb: 6, lsb: 6, access: RW, description: "Enable RECFG_DONE IRQ."}
+          - {name: BUS_ERR, msb: 7, lsb: 7, access: RW, description: "Enable BUS_ERR IRQ."}
+          - {name: SG_DMA_DONE, msb: 8, lsb: 8, access: RW, description: "Enable SG_DMA_DONE IRQ."}
+          - {name: WDOG_TIMEOUT, msb: 9, lsb: 9, access: RW, description: "Enable WDOG_TIMEOUT IRQ."}
+
+      - name: SOFT_RESET
+        offset: 0x14
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Software reset control (self-clearing pulses or level reset).
+        fields:
+          - {name: CORE_RST, msb: 0, lsb: 0, access: RW, description: "1 = reset CRTC/plane/DMA pipeline."}
+          - {name: PHY_RST, msb: 1, lsb: 1, access: RW, description: "1 = reset display output / PHY logic."}
+          - {name: FIFO_FLUSH, msb: 2, lsb: 2, access: WO, description: "Write 1 to flush prefetch and async pixel FIFOs."}
+
+      - name: BUS_ERR_STATUS
+        offset: 0x18
+        access: RW1C
+        reset: 0x00000000
+        shadowed: false
+        description: Sticky AXI read/write/watchdog error status (write 1 to clear).
+        fields:
+          - {name: RD_ERR, msb: 0, lsb: 0, access: RW1C, description: "1 = AXI read SLVERR/DECERR on plane fetch."}
+          - {name: WB_ERR, msb: 1, lsb: 1, access: RW1C, description: "1 = AXI write SLVERR/DECERR on writeback DMA."}
+          - {name: WDOG_ERR, msb: 2, lsb: 2, access: RW1C, description: "1 = Bus transaction watchdog expired."}
+          - {name: ERR_PLANE, msb: 7, lsb: 4, access: RO, description: "Plane ID bitmask of faulting read master."}
+
+      - name: CLKGATE_CTRL
+        offset: 0x1C
+        access: RW
+        reset: 0x0000007F
+        shadowed: false
+        description: Integrated clock gating (ICG) enable mask for ASIC low-power operation.
+        fields:
+          - {name: AUTO_ICG_EN, msb: 0, lsb: 0, access: RW, description: "1 = enable automatic blanking/idle clock gating."}
+          - {name: PLANE0_ICG_EN, msb: 1, lsb: 1, access: RW, description: "1 = gate Plane 0 color pipeline when disabled."}
+          - {name: PLANE1_ICG_EN, msb: 2, lsb: 2, access: RW, description: "1 = gate Plane 1 color pipeline when disabled."}
+          - {name: PLANE2_ICG_EN, msb: 3, lsb: 3, access: RW, description: "1 = gate Plane 2 color pipeline when disabled."}
+          - {name: PLANE3_ICG_EN, msb: 4, lsb: 4, access: RW, description: "1 = gate Plane 3 color pipeline when disabled."}
+          - {name: SCALER_ICG_EN, msb: 5, lsb: 5, access: RW, description: "1 = gate Plane 2 scaler when disabled."}
+          - {name: WB_ICG_EN, msb: 6, lsb: 6, access: RW, description: "1 = gate writeback DMA when idle."}
+
+  - name: CRTC0
+    base: 0x0100
+    size: 0x0100
+    description: CRTC0 timing, atomic commit control, background, CRC, dither, and test pattern.
+    registers:
+      - name: CTRL
+        offset: 0x00
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CRTC0 master enable and output configuration.
+        fields:
+          - {name: ENABLE, msb: 0, lsb: 0, access: RW, description: "1 = enable CRTC0 scanout and timing generator."}
+          - {name: OUT_BPC, msb: 5, lsb: 4, access: RW, description: "Output bit depth: 0=8bpc, 1=6bpc, 2=10bpc."}
+          - {name: WRITEBACK_EN, msb: 8, lsb: 8, access: RW, description: "1 = route post-CRTC stream to writeback DMA."}
+
+      - name: COMMIT
+        offset: 0x04
+        access: WO
+        reset: 0x00000000
+        shadowed: false
+        description: Atomic shadow-register commit trigger.
+        fields:
+          - {name: APPLY, msb: 0, lsb: 0, access: WO, description: "Write 1 to arm atomic latch of all shadowed registers at next vblank."}
+          - {name: IMMEDIATE, msb: 1, lsb: 1, access: WO, description: "Write 1 with APPLY when CRTC is disabled to latch immediately."}
+
+      - name: COMMIT_SEQ
+        offset: 0x08
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Driver-assigned 32-bit atomic commit sequence number (copied to ACTIVE_SEQ on latch).
+        fields:
+          - {name: SEQ, msb: 31, lsb: 0, access: RW, description: "Pending commit sequence ID."}
+
+      - name: ACTIVE_SEQ
+        offset: 0x0C
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Sequence number of the atomic commit currently active on scanout.
+        fields:
+          - {name: SEQ, msb: 31, lsb: 0, access: RO, description: "Active latched commit sequence ID."}
+
+      - name: STATUS
+        offset: 0x10
+        access: RO
+        reset: 0x00000001
+        shadowed: false
+        description: Live CRTC0 timing and commit status.
+        fields:
+          - {name: IN_VBLANK, msb: 0, lsb: 0, access: RO, description: "1 = currently inside vertical blanking interval."}
+          - {name: COMMIT_PENDING, msb: 1, lsb: 1, access: RO, description: "1 = armed commit waiting for next vblank."}
+          - {name: SCANOUT_ACTIVE, msb: 2, lsb: 2, access: RO, description: "1 = timing generator actively scanning."}
+          - {name: CUR_LINE, msb: 31, lsb: 16, access: RO, description: "Current vertical scanline counter."}
+
+      - name: H_ACTIVE
+        offset: 0x14
+        access: RW
+        reset: 0x00000780
+        shadowed: true
+        description: Horizontal active pixels (default 1920).
+        fields:
+          - {name: PIXELS, msb: 15, lsb: 0, access: RW, description: "Horizontal active width in pixels."}
+
+      - name: H_FP
+        offset: 0x18
+        access: RW
+        reset: 0x00000058
+        shadowed: true
+        description: Horizontal front porch in pixels (default 88 for 1080p60).
+        fields:
+          - {name: PIXELS, msb: 15, lsb: 0, access: RW, description: "Horizontal front porch length."}
+
+      - name: H_SYNC
+        offset: 0x1C
+        access: RW
+        reset: 0x0000002C
+        shadowed: true
+        description: Horizontal sync pulse width in pixels (default 44 for 1080p60).
+        fields:
+          - {name: PIXELS, msb: 15, lsb: 0, access: RW, description: "Horizontal sync width."}
+
+      - name: H_BP
+        offset: 0x20
+        access: RW
+        reset: 0x00000094
+        shadowed: true
+        description: Horizontal back porch in pixels (default 148 for 1080p60).
+        fields:
+          - {name: PIXELS, msb: 15, lsb: 0, access: RW, description: "Horizontal back porch length."}
+
+      - name: V_ACTIVE
+        offset: 0x24
+        access: RW
+        reset: 0x00000438
+        shadowed: true
+        description: Vertical active scanlines (default 1080).
+        fields:
+          - {name: LINES, msb: 15, lsb: 0, access: RW, description: "Vertical active height in lines."}
+
+      - name: V_FP
+        offset: 0x28
+        access: RW
+        reset: 0x00000004
+        shadowed: true
+        description: Vertical front porch in scanlines (default 4 for 1080p60).
+        fields:
+          - {name: LINES, msb: 15, lsb: 0, access: RW, description: "Vertical front porch length."}
+
+      - name: V_SYNC
+        offset: 0x2C
+        access: RW
+        reset: 0x00000005
+        shadowed: true
+        description: Vertical sync pulse width in scanlines (default 5 for 1080p60).
+        fields:
+          - {name: LINES, msb: 15, lsb: 0, access: RW, description: "Vertical sync width."}
+
+      - name: V_BP
+        offset: 0x30
+        access: RW
+        reset: 0x00000024
+        shadowed: true
+        description: Vertical back porch in scanlines (default 36 for 1080p60).
+        fields:
+          - {name: LINES, msb: 15, lsb: 0, access: RW, description: "Vertical back porch length."}
+
+      - name: POLARITY
+        offset: 0x34
+        access: RW
+        reset: 0x00000007
+        shadowed: true
+        description: Sync and data-enable polarity control (1 = active high, 0 = active low).
+        fields:
+          - {name: HSYNC_POL, msb: 0, lsb: 0, access: RW, description: "1 = positive HSYNC, 0 = negative HSYNC."}
+          - {name: VSYNC_POL, msb: 1, lsb: 1, access: RW, description: "1 = positive VSYNC, 0 = negative VSYNC."}
+          - {name: DE_POL, msb: 2, lsb: 2, access: RW, description: "1 = active-high DE."}
+
+      - name: BG_COLOR
+        offset: 0x38
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CRTC canvas background color (10-bit per channel, bit-replicated to internal U0.12).
+        fields:
+          - {name: B10, msb: 9, lsb: 0, access: RW, description: "Background blue (10-bit unsigned)."}
+          - {name: G10, msb: 19, lsb: 10, access: RW, description: "Background green (10-bit unsigned)."}
+          - {name: R10, msb: 29, lsb: 20, access: RW, description: "Background red (10-bit unsigned)."}
+
+      - name: VLINE_POS
+        offset: 0x3C
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Programmable scanline interrupt position.
+        fields:
+          - {name: LINE, msb: 15, lsb: 0, access: RW, description: "Target scanline number for VLINE IRQ."}
+          - {name: ENABLE, msb: 31, lsb: 31, access: RW, description: "1 = enable VLINE comparator."}
+
+      - name: UNDERFLOW_CNT
+        offset: 0x40
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Saturating count of pixel FIFO underflow events (write 0 to clear).
+        fields:
+          - {name: COUNT, msb: 31, lsb: 0, access: RW, description: "Total underflow events since reset/clear."}
+
+      - name: CRC_CTRL
+        offset: 0x44
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Per-frame IEEE 802.3 CRC-32 control.
+        fields:
+          - {name: ENABLE, msb: 0, lsb: 0, access: RW, description: "1 = compute R/G/B CRC-32 on each active frame."}
+          - {name: SOURCE_SEL, msb: 3, lsb: 1, access: RW, description: "0 = post-dither CRTC output (default)."}
+
+      - name: CRC_R
+        offset: 0x48
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Latched red-channel IEEE 802.3 CRC-32 of last completed frame.
+        fields:
+          - {name: DIGEST, msb: 31, lsb: 0, access: RO, description: "Red channel CRC-32."}
+
+      - name: CRC_G
+        offset: 0x4C
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Latched green-channel IEEE 802.3 CRC-32 of last completed frame.
+        fields:
+          - {name: DIGEST, msb: 31, lsb: 0, access: RO, description: "Green channel CRC-32."}
+
+      - name: CRC_B
+        offset: 0x50
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Latched blue-channel IEEE 802.3 CRC-32 of last completed frame.
+        fields:
+          - {name: DIGEST, msb: 31, lsb: 0, access: RO, description: "Blue channel CRC-32."}
+
+      - name: DITHER_CTRL
+        offset: 0x54
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Output spatial ordered dithering control.
+        fields:
+          - {name: ENABLE, msb: 0, lsb: 0, access: RW, description: "1 = enable 4x4 Bayer dithering."}
+          - {name: MODE, msb: 2, lsb: 1, access: RW, description: "0 = 4x4 Bayer spatial ordered dithering."}
+          - {name: OUT_BPC, msb: 5, lsb: 4, access: RW, description: "Target depth: 0=8bpc, 1=6bpc, 2=10bpc (bypass)."}
+          - {name: TEMPORAL_EN, msb: 8, lsb: 8, access: RW, description: "Optional frame-phase temporal rotation (0 in v1 CRC mode)."}
+
+      - name: PATTERN_CTRL
+        offset: 0x58
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Built-in hardware test pattern generator control.
+        fields:
+          - {name: ENABLE, msb: 0, lsb: 0, access: RW, description: "1 = replace composited pixels with built-in test pattern."}
+          - {name: MODE, msb: 3, lsb: 1, access: RW, description: "0=SOLID (uses BG_COLOR), 1=COLOR_BARS, 2=CHECKER, 3=RAMP."}
+          - {name: PARAM, msb: 31, lsb: 16, access: RW, description: "Pattern parameter (e.g., checker tile size in pixels)."}
+
+      - name: VRR_CTRL
+        offset: 0x5C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Variable Refresh Rate (VRR) variable vertical front porch extension.
+        fields:
+          - {name: VRR_EN, msb: 0, lsb: 0, access: RW, description: "1 = extend V_FP up to VFP_MAX until commit_pending or timeout."}
+          - {name: VFP_MAX, msb: 31, lsb: 16, access: RW, description: "Maximum V_FP lines when VRR_EN=1."}
+
+  - name: WRITEBACK
+    base: 0x0200
+    size: 0x0100
+    description: Writeback DMA engine for capturing post-CRTC frames to linear memory.
+    registers:
+      - name: WB_CTRL
+        offset: 0x00
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Writeback capture control.
+        fields:
+          - {name: ENABLE, msb: 0, lsb: 0, access: RW, description: "1 = enable writeback capture for next committed frame."}
+          - {name: ONESHOT, msb: 1, lsb: 1, access: RW, description: "1 = auto-clear ENABLE after one frame."}
+
+      - name: WB_FORMAT
+        offset: 0x04
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Writeback output pixel format.
+        fields:
+          - {name: FORMAT, msb: 3, lsb: 0, access: RW, description: "0=XRGB8888, 1=ARGB2101010."}
+
+      - name: WB_ADDR_LO
+        offset: 0x08
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Writeback destination base address bits [31:0] (256 B aligned).
+        fields:
+          - {name: ADDR_LO, msb: 31, lsb: 0, access: RW, description: "Lower 32 bits of destination physical/bus address."}
+
+      - name: WB_ADDR_HI
+        offset: 0x0C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Writeback destination base address bits [47:32].
+        fields:
+          - {name: ADDR_HI, msb: 15, lsb: 0, access: RW, description: "Upper 16 bits of destination address."}
+
+      - name: WB_PITCH
+        offset: 0x10
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Writeback linear row stride in bytes (16 B aligned).
+        fields:
+          - {name: PITCH, msb: 15, lsb: 0, access: RW, description: "Row pitch in bytes."}
+
+      - name: WB_STATUS
+        offset: 0x14
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Live writeback DMA status.
+        fields:
+          - {name: BUSY, msb: 0, lsb: 0, access: RO, description: "1 = writeback DMA active."}
+          - {name: DONE, msb: 1, lsb: 1, access: RO, description: "1 = last frame writeback finished."}
+          - {name: ERR, msb: 2, lsb: 2, access: RO, description: "1 = AXI write response error occurred."}
+          - {name: LINES_WRITTEN, msb: 31, lsb: 16, access: RO, description: "Number of lines written in current/last frame."}
+
+  - name: PLANE0
+    base: 0x0400
+    size: 0x0100
+    template: PLANE
+    plane_index: 0
+    description: Plane 0 (PRIMARY, RGB, linear/t64k).
+    registers:
+      - name: CTRL
+        offset: 0x00
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Plane enable and color/scaler sub-stage enables.
+        fields:
+          - {name: ENABLE, msb: 0, lsb: 0, access: RW, description: "1 = enable plane."}
+          - {name: CSC_EN, msb: 1, lsb: 1, access: RW, description: "1 = enable 3x3 CSC + offset stage."}
+          - {name: DEGAMMA_EN, msb: 2, lsb: 2, access: RW, description: "1 = enable per-plane degamma 1D LUT."}
+          - {name: CTM_EN, msb: 3, lsb: 3, access: RW, description: "1 = enable per-plane 3x3 CTM."}
+          - {name: GAMMA_EN, msb: 4, lsb: 4, access: RW, description: "1 = enable per-plane output 1D LUT."}
+          - {name: SCALER_EN, msb: 5, lsb: 5, access: RW, description: "1 = enable polyphase FIR scaler (Plane 2 only)."}
+      - name: FORMAT
+        offset: 0x04
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Source pixel format (enum pixel_format).
+        fields:
+          - {name: PIXEL_FMT, msb: 4, lsb: 0, access: RW, description: "0=XRGB8888,1=ARGB8888,2=XBGR8888,3=ABGR8888,4=RGB565,5=XRGB2101010,6=ARGB2101010,7=NV12,8=P010."}
+      - name: MODIFIER
+        offset: 0x08
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Framebuffer memory layout modifier.
+        fields:
+          - {name: LAYOUT, msb: 1, lsb: 0, access: RW, description: "0=LINEAR, 1=T64K (nicogpu 64 KiB tile / 256 B Morton)."}
+      - name: SRC_SIZE
+        offset: 0x0C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Source surface width and height in pixels.
+        fields:
+          - {name: WIDTH, msb: 15, lsb: 0, access: RW, description: "Source width in pixels."}
+          - {name: HEIGHT, msb: 31, lsb: 16, access: RW, description: "Source height in pixels."}
+      - name: DST_POS
+        offset: 0x10
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Destination top-left position on CRTC canvas (signed 16-bit S16).
+        fields:
+          - {name: X, msb: 15, lsb: 0, access: RW, description: "Signed S16 X coordinate."}
+          - {name: Y, msb: 31, lsb: 16, access: RW, description: "Signed S16 Y coordinate."}
+      - name: DST_SIZE
+        offset: 0x14
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Destination rectangle width and height on CRTC canvas.
+        fields:
+          - {name: WIDTH, msb: 15, lsb: 0, access: RW, description: "Destination width in pixels."}
+          - {name: HEIGHT, msb: 31, lsb: 16, access: RW, description: "Destination height in pixels."}
+      - name: ZPOS
+        offset: 0x18
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Plane stacking order (0 = bottom, 3 = top; ties broken by plane index).
+        fields:
+          - {name: ZPOS, msb: 3, lsb: 0, access: RW, description: "Z-order priority (0..3)."}
+      - name: ALPHA
+        offset: 0x1C
+        access: RW
+        reset: 0x000000FF
+        shadowed: true
+        description: Plane constant alpha (U0.8, 0..255).
+        fields:
+          - {name: PLANE_ALPHA, msb: 7, lsb: 0, access: RW, description: "Constant alpha multiplier (default 0xFF)."}
+      - name: BLEND_MODE
+        offset: 0x20
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Pixel alpha blend mode.
+        fields:
+          - {name: MODE, msb: 1, lsb: 0, access: RW, description: "0=PREMULTIPLIED, 1=COVERAGE, 2=NONE."}
+      - name: FB_ADDR0_LO
+        offset: 0x24
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Plane 0 (RGB or Y) base address bits [31:0].
+        fields:
+          - {name: ADDR_LO, msb: 31, lsb: 0, access: RW, description: "Lower 32 bits of framebuffer base address."}
+      - name: FB_ADDR0_HI
+        offset: 0x28
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Plane 0 (RGB or Y) base address bits [47:32].
+        fields:
+          - {name: ADDR_HI, msb: 15, lsb: 0, access: RW, description: "Upper 16 bits of framebuffer base address."}
+      - name: FB_PITCH0
+        offset: 0x2C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Plane 0 linear row pitch in bytes (ignored for t64k).
+        fields:
+          - {name: PITCH, msb: 15, lsb: 0, access: RW, description: "Row pitch in bytes (16 B aligned)."}
+      - name: FB_ADDR1_LO
+        offset: 0x30
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Plane 1 (NV12/P010 UV) base address bits [31:0].
+        fields:
+          - {name: ADDR_LO, msb: 31, lsb: 0, access: RW, description: "Lower 32 bits of UV plane base address."}
+      - name: FB_ADDR1_HI
+        offset: 0x34
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Plane 1 (NV12/P010 UV) base address bits [47:32].
+        fields:
+          - {name: ADDR_HI, msb: 15, lsb: 0, access: RW, description: "Upper 16 bits of UV plane base address."}
+      - name: FB_PITCH1
+        offset: 0x38
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Plane 1 (UV) linear row pitch in bytes.
+        fields:
+          - {name: PITCH, msb: 15, lsb: 0, access: RW, description: "UV row pitch in bytes (16 B aligned)."}
+      - name: CSC_COEFF0
+        offset: 0x40
+        access: RW
+        reset: 0x00001000
+        shadowed: true
+        description: CSC matrix element [0][0] (signed S2.12, default 1.0).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S2.12 coefficient (sign-extended to 16 bits)."}
+      - name: CSC_COEFF1
+        offset: 0x44
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CSC matrix element [0][1] (signed S2.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S2.12 coefficient."}
+      - name: CSC_COEFF2
+        offset: 0x48
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CSC matrix element [0][2] (signed S2.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S2.12 coefficient."}
+      - name: CSC_COEFF3
+        offset: 0x4C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CSC matrix element [1][0] (signed S2.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S2.12 coefficient."}
+      - name: CSC_COEFF4
+        offset: 0x50
+        access: RW
+        reset: 0x00001000
+        shadowed: true
+        description: CSC matrix element [1][1] (signed S2.12, default 1.0).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S2.12 coefficient."}
+      - name: CSC_COEFF5
+        offset: 0x54
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CSC matrix element [1][2] (signed S2.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S2.12 coefficient."}
+      - name: CSC_COEFF6
+        offset: 0x58
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CSC matrix element [2][0] (signed S2.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S2.12 coefficient."}
+      - name: CSC_COEFF7
+        offset: 0x5C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CSC matrix element [2][1] (signed S2.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S2.12 coefficient."}
+      - name: CSC_COEFF8
+        offset: 0x60
+        access: RW
+        reset: 0x00001000
+        shadowed: true
+        description: CSC matrix element [2][2] (signed S2.12, default 1.0).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S2.12 coefficient."}
+      - name: CSC_OFFSET0
+        offset: 0x64
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CSC input pre-offset for channel 0 / Y (signed S12 sign-extended to 16 bits).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S12 pre-offset [-2048, +2047]."}
+      - name: CSC_OFFSET1
+        offset: 0x68
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CSC input pre-offset for channel 1 / Cb (signed S12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S12 pre-offset [-2048, +2047]."}
+      - name: CSC_OFFSET2
+        offset: 0x6C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CSC input pre-offset for channel 2 / Cr (signed S12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S12 pre-offset [-2048, +2047]."}
+      - name: SCALER_CTRL
+        offset: 0x70
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Polyphase scaler control (implemented on Plane 2; RO-0 on Planes 0/1/3).
+        fields:
+          - {name: H_EN, msb: 0, lsb: 0, access: RW, description: "1 = enable horizontal 8-tap FIR pass."}
+          - {name: V_EN, msb: 1, lsb: 1, access: RW, description: "1 = enable vertical 4-tap FIR pass."}
+          - {name: MODE, msb: 3, lsb: 2, access: RW, description: "0 = polyphase FIR, 1 = nearest neighbor."}
+          - {name: INIT_PHASE_X, msb: 19, lsb: 12, access: RW, description: "Initial horizontal sub-pixel phase (U0.8)."}
+          - {name: INIT_PHASE_Y, msb: 27, lsb: 20, access: RW, description: "Initial vertical sub-pixel phase (U0.8)."}
+      - name: SCALER_STEP_X
+        offset: 0x74
+        access: RW
+        reset: 0x00010000
+        shadowed: true
+        description: Horizontal scaler step in U4.16 (0x04000=0.25x .. 0x20000=2.0x; Plane 2 only).
+        fields:
+          - {name: STEP, msb: 19, lsb: 0, access: RW, description: "U4.16 source coordinate increment per destination pixel."}
+      - name: SCALER_STEP_Y
+        offset: 0x78
+        access: RW
+        reset: 0x00010000
+        shadowed: true
+        description: Vertical scaler step in U4.16 (0x04000=0.25x .. 0x20000=2.0x; Plane 2 only).
+        fields:
+          - {name: STEP, msb: 19, lsb: 0, access: RW, description: "U4.16 source coordinate increment per destination line."}
+      - name: SCALER_COEFF_IDX
+        offset: 0x7C
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Indirect index for loading Plane 2 polyphase FIR coefficient tables.
+        fields:
+          - {name: TAP, msb: 2, lsb: 0, access: RW, description: "Tap index (0..7 for H, 0..3 for V)."}
+          - {name: PHASE, msb: 9, lsb: 4, access: RW, description: "Phase index (0..63)."}
+          - {name: AXIS, msb: 12, lsb: 12, access: RW, description: "0 = horizontal 8-tap RAM, 1 = vertical 4-tap RAM."}
+          - {name: AUTO_INC, msb: 31, lsb: 31, access: RW, description: "1 = auto-increment tap/phase on DATA write."}
+      - name: SCALER_COEFF_DATA
+        offset: 0x80
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Indirect data port for Plane 2 polyphase FIR coefficient (signed S1.10).
+        fields:
+          - {name: COEFF, msb: 15, lsb: 0, access: RW, description: "Signed S1.10 coefficient (sign-extended to 16 bits)."}
+
+  - name: PLANE1
+    base: 0x0500
+    size: 0x0100
+    clone_from: PLANE0
+    plane_index: 1
+    overrides:
+      ZPOS: {reset: 0x00000001}
+    description: Plane 1 (OVERLAY0, RGB, linear/t64k).
+
+  - name: PLANE2
+    base: 0x0600
+    size: 0x0100
+    clone_from: PLANE0
+    plane_index: 2
+    overrides:
+      ZPOS: {reset: 0x00000002}
+    description: Plane 2 (OVERLAY1_YUV_SCALER, RGB + NV12/P010, linear/t64k, 8x4 polyphase FIR scaler).
+
+  - name: PLANE3
+    base: 0x0700
+    size: 0x0100
+    clone_from: PLANE0
+    plane_index: 3
+    overrides:
+      FORMAT: {reset: 0x00000001}
+      ZPOS: {reset: 0x00000003}
+    description: Plane 3 (CURSOR, ARGB8888, up to 256x256, signed screen position).
+
+  - name: COLOR
+    base: 0x0800
+    size: 0x0100
+    description: CRTC and per-plane 1D LUT indirect ports and 3x3 CTM matrices.
+    registers:
+      - name: CRTC_COLOR_CTRL
+        offset: 0x00
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CRTC-level color pipeline stage enables.
+        fields:
+          - {name: DEGAMMA_EN, msb: 0, lsb: 0, access: RW, description: "1 = enable CRTC degamma 1D LUT."}
+          - {name: CTM_EN, msb: 1, lsb: 1, access: RW, description: "1 = enable CRTC 3x3 CTM."}
+          - {name: GAMMA_EN, msb: 2, lsb: 2, access: RW, description: "1 = enable CRTC gamma 1D LUT."}
+
+      - name: DEGAMMA_LUT_IDX
+        offset: 0x04
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Indirect index for 256-entry 12-bit degamma LUT RAMs.
+        fields:
+          - {name: ENTRY, msb: 7, lsb: 0, access: RW, description: "LUT entry index (0..255)."}
+          - {name: TARGET, msb: 11, lsb: 8, access: RW, description: "0=CRTC0, 1=PLANE0, 2=PLANE1, 3=PLANE2, 4=PLANE3."}
+          - {name: CHAN, msb: 13, lsb: 12, access: RW, description: "0=R, 1=G, 2=B, 3=broadcast R/G/B on write."}
+          - {name: AUTO_INC, msb: 31, lsb: 31, access: RW, description: "1 = increment ENTRY after each DATA access."}
+
+      - name: DEGAMMA_LUT_DATA
+        offset: 0x08
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Indirect 12-bit data port for degamma LUT RAMs.
+        fields:
+          - {name: VALUE, msb: 11, lsb: 0, access: RW, description: "U0.12 LUT output value (0..4095)."}
+
+      - name: GAMMA_LUT_IDX
+        offset: 0x0C
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Indirect index for 256-entry 12-bit gamma/output LUT RAMs.
+        fields:
+          - {name: ENTRY, msb: 7, lsb: 0, access: RW, description: "LUT entry index (0..255)."}
+          - {name: TARGET, msb: 11, lsb: 8, access: RW, description: "0=CRTC0, 1=PLANE0, 2=PLANE1, 3=PLANE2, 4=PLANE3."}
+          - {name: CHAN, msb: 13, lsb: 12, access: RW, description: "0=R, 1=G, 2=B, 3=broadcast R/G/B on write."}
+          - {name: AUTO_INC, msb: 31, lsb: 31, access: RW, description: "1 = increment ENTRY after each DATA access."}
+
+      - name: GAMMA_LUT_DATA
+        offset: 0x10
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Indirect 12-bit data port for gamma/output LUT RAMs.
+        fields:
+          - {name: VALUE, msb: 11, lsb: 0, access: RW, description: "U0.12 LUT output value (0..4095)."}
+
+      - name: CRTC_CTM_COEFF0
+        offset: 0x20
+        access: RW
+        reset: 0x00001000
+        shadowed: true
+        description: CRTC 3x3 CTM element [0][0] (signed S3.12, default 1.0).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: CRTC_CTM_COEFF1
+        offset: 0x24
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CRTC 3x3 CTM element [0][1] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: CRTC_CTM_COEFF2
+        offset: 0x28
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CRTC 3x3 CTM element [0][2] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: CRTC_CTM_COEFF3
+        offset: 0x2C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CRTC 3x3 CTM element [1][0] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: CRTC_CTM_COEFF4
+        offset: 0x30
+        access: RW
+        reset: 0x00001000
+        shadowed: true
+        description: CRTC 3x3 CTM element [1][1] (signed S3.12, default 1.0).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: CRTC_CTM_COEFF5
+        offset: 0x34
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CRTC 3x3 CTM element [1][2] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: CRTC_CTM_COEFF6
+        offset: 0x38
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CRTC 3x3 CTM element [2][0] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: CRTC_CTM_COEFF7
+        offset: 0x3C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: CRTC 3x3 CTM element [2][1] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: CRTC_CTM_COEFF8
+        offset: 0x40
+        access: RW
+        reset: 0x00001000
+        shadowed: true
+        description: CRTC 3x3 CTM element [2][2] (signed S3.12, default 1.0).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+
+      - name: PLANE_CTM_SEL
+        offset: 0x44
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Selects which plane's shadow 3x3 CTM bank is exposed at PLANE_CTM_COEFF[0..8].
+        fields:
+          - {name: PLANE_ID, msb: 1, lsb: 0, access: RW, description: "Target plane index (0..3)."}
+
+      - name: PLANE_CTM_COEFF0
+        offset: 0x48
+        access: RW
+        reset: 0x00001000
+        shadowed: true
+        description: Selected plane 3x3 CTM element [0][0] (signed S3.12, default 1.0).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: PLANE_CTM_COEFF1
+        offset: 0x4C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Selected plane 3x3 CTM element [0][1] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: PLANE_CTM_COEFF2
+        offset: 0x50
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Selected plane 3x3 CTM element [0][2] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: PLANE_CTM_COEFF3
+        offset: 0x54
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Selected plane 3x3 CTM element [1][0] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: PLANE_CTM_COEFF4
+        offset: 0x58
+        access: RW
+        reset: 0x00001000
+        shadowed: true
+        description: Selected plane 3x3 CTM element [1][1] (signed S3.12, default 1.0).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: PLANE_CTM_COEFF5
+        offset: 0x5C
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Selected plane 3x3 CTM element [1][2] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: PLANE_CTM_COEFF6
+        offset: 0x60
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Selected plane 3x3 CTM element [2][0] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: PLANE_CTM_COEFF7
+        offset: 0x64
+        access: RW
+        reset: 0x00000000
+        shadowed: true
+        description: Selected plane 3x3 CTM element [2][1] (signed S3.12).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+      - name: PLANE_CTM_COEFF8
+        offset: 0x68
+        access: RW
+        reset: 0x00001000
+        shadowed: true
+        description: Selected plane 3x3 CTM element [2][2] (signed S3.12, default 1.0).
+        fields:
+          - {name: VAL, msb: 15, lsb: 0, access: RW, description: "Signed S3.12 coefficient."}
+
+  - name: QSFP_HDMI_PHY
+    base: 0x1000
+    size: 0x1000
+    description: QSFP-HDMI PHY control, oversampling, TX clock monitor, Bus 1 I2C (DS250DF810 + NB7NQ621M + EDID), and Arria 10 fPLL/Native PHY Avalon-MM reconfig bridge.
+    registers:
+      - name: PHY_CTRL
+        offset: 0x00
+        access: RW
+        reset: 0x00001400
+        shadowed: false
+        description: Transceiver TX enable, TMDS enable, lane polarity, and HPD debounce configuration.
+        fields:
+          - {name: TX_EN, msb: 0, lsb: 0, access: RW, description: "1 = enable transceiver TX output."}
+          - {name: TMDS_EN, msb: 1, lsb: 1, access: RW, description: "1 = enable DVI 1.0 TMDS 8b/10b encoder."}
+          - {name: PHY_RST_N, msb: 2, lsb: 2, access: RW, description: "Active-low PHY reset (1 = out of reset)."}
+          - {name: LANE_SWAP, msb: 3, lsb: 3, access: RW, description: "1 = reverse TMDS lane order [3:0] -> [0:3]."}
+          - {name: POLARITY_INV, msb: 7, lsb: 4, access: RW, description: "Per-lane differential polarity inversion bitmask."}
+          - {name: HPD_DEBOUNCE_MS, msb: 15, lsb: 8, access: RW, description: "HPD debounce window in milliseconds (default 20 ms)."}
+
+      - name: PHY_STATUS
+        offset: 0x04
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Live PHY lock, calibration, and HPD status.
+        fields:
+          - {name: TX_READY, msb: 0, lsb: 0, access: RO, description: "1 = Native PHY TX reset sequence complete and ready."}
+          - {name: PLL_LOCKED, msb: 1, lsb: 1, access: RO, description: "1 = Arria 10 fPLL locked."}
+          - {name: HPD_RAW, msb: 2, lsb: 2, access: RO, description: "Raw synchronized HPD pin state."}
+          - {name: HPD_DEBOUNCED, msb: 3, lsb: 3, access: RO, description: "Debounced HPD state."}
+          - {name: TX_CAL_BUSY, msb: 4, lsb: 4, access: RO, description: "1 = Transceiver calibration in progress."}
+          - {name: LINK_UP, msb: 5, lsb: 5, access: RO, description: "1 = TX_READY & PLL_LOCKED & HPD_DEBOUNCED."}
+
+      - name: OVERSAMPLE_CFG
+        offset: 0x08
+        access: RW
+        reset: 0x00000001
+        shadowed: false
+        description: Bit-repetition oversampling factor for low-rate DVI modes on high-speed transceivers.
+        fields:
+          - {name: FACTOR, msb: 2, lsb: 0, access: RW, description: "Legal values: 1, 2, 4, or 5."}
+
+      - name: TX_CLK_FREQ_HZ
+        offset: 0x0C
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Measured TX pixel/parallel clock frequency in Hz.
+        fields:
+          - {name: FREQ_HZ, msb: 31, lsb: 0, access: RO, description: "Frequency counter result in Hz."}
+
+      - name: I2C_CTRL
+        offset: 0x10
+        access: RW
+        reset: 0x00FA0008
+        shadowed: false
+        description: Bus 1 I2C master control (DS250DF810 retimer, NB7NQ621M level shifter, DDC EDID).
+        fields:
+          - {name: START, msb: 0, lsb: 0, access: WO, description: "Write 1 to initiate I2C transfer."}
+          - {name: RW_DIR, msb: 1, lsb: 1, access: RW, description: "0 = write, 1 = repeated-start register read."}
+          - {name: STOP_EN, msb: 2, lsb: 2, access: RW, description: "1 = issue STOP condition at end of transfer."}
+          - {name: BUS_SEL, msb: 4, lsb: 3, access: RW, description: "I2C bus selector (1 = Bus 1 QSFP-HDMI management/DDC)."}
+          - {name: CLK_DIV, msb: 31, lsb: 16, access: RW, description: "SCL clock divider from clk_core (default 250 -> ~100 kHz)."}
+
+      - name: I2C_STAT
+        offset: 0x14
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Bus 1 I2C master status.
+        fields:
+          - {name: BUSY, msb: 0, lsb: 0, access: RO, description: "1 = I2C transaction in progress."}
+          - {name: DONE, msb: 1, lsb: 1, access: RO, description: "1 = last transaction completed."}
+          - {name: NACK, msb: 2, lsb: 2, access: RO, description: "1 = target device NACKed address or data."}
+          - {name: ARB_LOST, msb: 3, lsb: 3, access: RO, description: "1 = I2C bus arbitration lost."}
+          - {name: RX_VALID, msb: 4, lsb: 4, access: RO, description: "1 = I2C_RDATA holds valid received byte."}
+
+      - name: I2C_ADDR
+        offset: 0x18
+        access: RW
+        reset: 0x00000150
+        shadowed: false
+        description: Target 7-bit I2C slave address and register-address width (default EDID 0x50, 1-byte offset).
+        fields:
+          - {name: SLAVE_ADDR, msb: 6, lsb: 0, access: RW, description: "7-bit I2C slave address (e.g., 0x50 EDID, DS250DF810, NB7NQ621M)."}
+          - {name: ADDR_10BIT, msb: 7, lsb: 7, access: RW, description: "0 = 7-bit addressing, 1 = 10-bit addressing."}
+          - {name: REG_ADDR_BYTES, msb: 9, lsb: 8, access: RW, description: "0 = no reg offset, 1 = 8-bit offset, 2 = 16-bit offset."}
+
+      - name: I2C_REG
+        offset: 0x1C
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Target device internal register/offset address.
+        fields:
+          - {name: REG_ADDR, msb: 15, lsb: 0, access: RW, description: "8-bit or 16-bit device register offset."}
+
+      - name: I2C_WDATA
+        offset: 0x20
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: I2C transmit data byte.
+        fields:
+          - {name: DATA, msb: 7, lsb: 0, access: RW, description: "Byte to transmit on write transfer."}
+
+      - name: I2C_RDATA
+        offset: 0x24
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: I2C receive data byte.
+        fields:
+          - {name: DATA, msb: 7, lsb: 0, access: RO, description: "Byte received from read transfer."}
+
+      - name: DPI_CTRL
+        offset: 0x28
+        access: RW
+        reset: 0x00000001
+        shadowed: false
+        description: ICS55 ASIC parallel DPI display output and I2C bus recovery control.
+        fields:
+          - {name: DPI_EN, msb: 0, lsb: 0, access: RW, description: "1 = enable parallel DPI display output driver."}
+          - {name: MODE, msb: 2, lsb: 1, access: RW, description: "0=RGB24_SDR, 1=RGB12_DDR, 2=YUV422_16_DDR."}
+          - {name: PCLK_INV, msb: 3, lsb: 3, access: RW, description: "1 = invert output pixel clock phase."}
+          - {name: DE_POL, msb: 4, lsb: 4, access: RW, description: "0 = follow CRTC polarity, 1 = force invert DE."}
+          - {name: HS_POL, msb: 5, lsb: 5, access: RW, description: "0 = follow CRTC polarity, 1 = force invert HSYNC."}
+          - {name: VS_POL, msb: 6, lsb: 6, access: RW, description: "0 = follow CRTC polarity, 1 = force invert VSYNC."}
+          - {name: BUS_RECOVER, msb: 8, lsb: 8, access: WO, description: "Write 1 to emit 9-clock I2C SDA bus-recovery sequence."}
+
+      - name: I2C_EDDC_SEG
+        offset: 0x2C
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: E-DDC segment pointer (0x30) and multi-byte read control.
+        fields:
+          - {name: SEG_PTR, msb: 7, lsb: 0, access: RW, description: "E-DDC segment index written to 0x30 before 0x50 read."}
+          - {name: SEG_EN, msb: 8, lsb: 8, access: RW, description: "1 = prepend segment write (0x30) before DDC read."}
+          - {name: NBYTES, msb: 14, lsb: 12, access: RW, description: "Bytes per I2C read transaction (1..4, 0=1 byte)."}
+
+      - name: RECFG_CTRL
+        offset: 0x40
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Avalon-MM dynamic reconfiguration bridge control for Arria 10 fPLL and Native PHY.
+        fields:
+          - {name: START, msb: 0, lsb: 0, access: WO, description: "Write 1 to launch Avalon-MM read/write transaction."}
+          - {name: WRITE, msb: 1, lsb: 1, access: RW, description: "0 = Avalon-MM read, 1 = Avalon-MM write."}
+          - {name: TARGET, msb: 3, lsb: 2, access: RW, description: "0 = Arria 10 fPLL, 1 = Arria 10 Native PHY."}
+          - {name: BUSY, msb: 16, lsb: 16, access: RO, description: "1 = Avalon-MM waitrequest active / transfer in flight."}
+          - {name: DONE, msb: 17, lsb: 17, access: RO, description: "1 = last reconfiguration access completed."}
+          - {name: ERR, msb: 18, lsb: 18, access: RO, description: "1 = bridge timeout or invalid target."}
+
+      - name: RECFG_ADDR
+        offset: 0x44
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Avalon-MM word address for fPLL / Native PHY reconfiguration.
+        fields:
+          - {name: AVMM_ADDR, msb: 15, lsb: 0, access: RW, description: "Avalon-MM reconfiguration register address."}
+
+      - name: RECFG_WDATA
+        offset: 0x48
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Avalon-MM write data for fPLL / Native PHY reconfiguration.
+        fields:
+          - {name: AVMM_WDATA, msb: 31, lsb: 0, access: RW, description: "32-bit reconfiguration write payload."}
+
+      - name: RECFG_RDATA
+        offset: 0x4C
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Avalon-MM read data returned by fPLL / Native PHY reconfiguration.
+        fields:
+          - {name: AVMM_RDATA, msb: 31, lsb: 0, access: RO, description: "32-bit reconfiguration read payload."}
+
+  - name: CRU
+    base: 0x2000
+    size: 0x0100
+    description: ICS55 ASIC Clock and Reset Unit (ECOS PLL 500-1200 MHz + programmable pixel dividers + reset tree).
+    registers:
+      - name: PLL_CTRL
+        offset: 0x00
+        access: RW
+        reset: 0x00000003
+        shadowed: false
+        description: System/Core PLL and Pixel PLL enable and bypass control.
+        fields:
+          - {name: CORE_PLL_EN, msb: 0, lsb: 0, access: RW, description: "1 = enable Core PLL."}
+          - {name: PIX_PLL_EN, msb: 1, lsb: 1, access: RW, description: "1 = enable Pixel PLL."}
+          - {name: CORE_BYPASS, msb: 4, lsb: 4, access: RW, description: "1 = bypass Core PLL directly to external refclk."}
+          - {name: PIX_BYPASS, msb: 5, lsb: 5, access: RW, description: "1 = bypass Pixel PLL directly to external refclk/ext_pixclk."}
+          - {name: PIX_PLL_RST, msb: 8, lsb: 8, access: RW, description: "1 = hold Pixel PLL in reset while reprogramming."}
+
+      - name: PLL_STATUS
+        offset: 0x04
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Live PLL lock and active clock source telemetry.
+        fields:
+          - {name: CORE_LOCKED, msb: 0, lsb: 0, access: RO, description: "1 = Core PLL locked."}
+          - {name: PIX_LOCKED, msb: 1, lsb: 1, access: RO, description: "1 = Pixel PLL locked."}
+          - {name: CORE_ON_PLL, msb: 4, lsb: 4, access: RO, description: "1 = Glitch-free mux currently selects Core PLL."}
+          - {name: PIX_ON_PLL, msb: 5, lsb: 5, access: RO, description: "1 = Glitch-free mux currently selects Pixel PLL."}
+
+      - name: PIX_PLL_CFG0
+        offset: 0x08
+        access: RW
+        reset: 0x00180001
+        shadowed: false
+        description: Pixel PLL integer multiplier/pre-divider (ICS55 ECOS PLL VCO 500-1200 MHz).
+        fields:
+          - {name: REFDIV, msb: 5, lsb: 0, access: RW, description: "Reference pre-divider N (1..63)."}
+          - {name: FBDIV, msb: 27, lsb: 16, access: RW, description: "Feedback integer multiplier M (e.g. 594 MHz from 24.75/27 MHz)."}
+
+      - name: PIX_PLL_CFG1
+        offset: 0x0C
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Pixel PLL fractional numerator (24-bit sigma-delta / optional fractional mode).
+        fields:
+          - {name: FRAC, msb: 23, lsb: 0, access: RW, description: "24-bit fractional multiplier numerator."}
+          - {name: FRAC_EN, msb: 31, lsb: 31, access: RW, description: "1 = enable fractional-N modulation."}
+
+      - name: PIX_DIV_CFG
+        offset: 0x10
+        access: RW
+        reset: 0x00000004
+        shadowed: false
+        description: Glitch-free post-divider from Pixel PLL VCO (500-1200 MHz) to pixel clock (e.g. 594/4=148.5 MHz).
+        fields:
+          - {name: POST_DIV, msb: 7, lsb: 0, access: RW, description: "Integer divider 1..255 (default 4 -> 148.5 MHz from 594 MHz)."}
+          - {name: DDR_HALF_EN, msb: 8, lsb: 8, access: RW, description: "1 = divide by extra 2 for 74.25 MHz DDR DPI output."}
+
+      - name: RST_CTRL
+        offset: 0x14
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Subsystem software reset controls (isolated from Host/PCIe link).
+        fields:
+          - {name: DC_CORE_RST, msb: 0, lsb: 0, access: RW, description: "1 = assert reset to nicodc_core."}
+          - {name: DISP_OUT_RST, msb: 1, lsb: 1, access: RW, description: "1 = assert reset to disp_bridge and DPI output."}
+          - {name: SG_DMA_RST, msb: 2, lsb: 2, access: RW, description: "1 = assert reset to SG DMA engine."}
+          - {name: VRAM_CTRL_RST, msb: 3, lsb: 3, access: RW, description: "1 = assert reset to local VRAM controller."}
+
+      - name: RST_STATUS
+        offset: 0x18
+        access: RO
+        reset: 0x00000001
+        shadowed: false
+        description: Last reset cause flags.
+        fields:
+          - {name: POR_CAUSE, msb: 0, lsb: 0, access: RO, description: "1 = power-on reset occurred."}
+          - {name: EXT_RST_CAUSE, msb: 1, lsb: 1, access: RO, description: "1 = external PERST#/RST_N occurred."}
+          - {name: FLR_CAUSE, msb: 2, lsb: 2, access: RO, description: "1 = host FLR reset occurred."}
+          - {name: WDOG_CAUSE, msb: 3, lsb: 3, access: RO, description: "1 = watchdog reset occurred."}
+
+  - name: SG_DMA
+    base: 0x2100
+    size: 0x0100
+    description: Standard AXI4 Scatter-Gather DMA and dual memory-mode (Local VRAM vs Direct System Memory) router.
+    registers:
+      - name: DMA_ID
+        offset: 0x00
+        access: RO
+        reset: 0x4E444D41
+        shadowed: false
+        description: ASCII magic identifier "NDMA" (0x4E444D41).
+        fields:
+          - {name: MAGIC, msb: 31, lsb: 0, access: RO, description: "Fixed ASCII 'NDMA'."}
+
+      - name: DMA_CTRL
+        offset: 0x04
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: SG DMA start, direction, interrupt enable, and soft reset.
+        fields:
+          - {name: START, msb: 0, lsb: 0, access: WO, description: "Write 1 to start SG descriptor batch."}
+          - {name: IRQ_EN, msb: 1, lsb: 1, access: RW, description: "1 = assert SG_DMA_DONE IRQ on completion."}
+          - {name: IRQ_CLR, msb: 2, lsb: 2, access: WO, description: "Write 1 to clear done/err sticky flags."}
+          - {name: SOFT_RST, msb: 3, lsb: 3, access: WO, description: "Write 1 to reset SG DMA FSM."}
+          - {name: DIR_PUSH, msb: 4, lsb: 4, access: RW, description: "0 = Pull (Host->VRAM), 1 = Push (VRAM->Host)."}
+
+      - name: DMA_STATUS
+        offset: 0x08
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Live SG DMA engine status and completed descriptor counter.
+        fields:
+          - {name: BUSY, msb: 0, lsb: 0, access: RO, description: "1 = SG DMA active."}
+          - {name: DONE, msb: 1, lsb: 1, access: RO, description: "1 = batch completed."}
+          - {name: ERR, msb: 2, lsb: 2, access: RO, description: "1 = alignment or AXI bus error occurred."}
+          - {name: IRQ, msb: 3, lsb: 3, access: RO, description: "1 = DMA IRQ asserted."}
+          - {name: FSM_STATE, msb: 7, lsb: 4, access: RO, description: "Current internal FSM state."}
+          - {name: DESCS_DONE, msb: 31, lsb: 16, access: RO, description: "Completed descriptors in current/last batch."}
+
+      - name: DESC_ADDR_LO
+        offset: 0x0C
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: SG descriptor array base address bits [31:0] (16-byte aligned).
+        fields:
+          - {name: ADDR_LO, msb: 31, lsb: 0, access: RW, description: "Lower 32 bits of descriptor table address."}
+
+      - name: DESC_ADDR_HI
+        offset: 0x10
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: SG descriptor array base address bits [47:32].
+        fields:
+          - {name: ADDR_HI, msb: 15, lsb: 0, access: RW, description: "Upper 16 bits of 48-bit descriptor table address."}
+
+      - name: DESC_COUNT
+        offset: 0x14
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Number of 16-byte descriptors in batch (1..65535).
+        fields:
+          - {name: COUNT, msb: 15, lsb: 0, access: RW, description: "Descriptor count."}
+
+      - name: BYTES_DONE
+        offset: 0x18
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Total bytes transferred in current/last batch.
+        fields:
+          - {name: BYTES, msb: 31, lsb: 0, access: RO, description: "Byte count."}
+
+      - name: CYCLES_LAST
+        offset: 0x1C
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Cycle count of last completed batch.
+        fields:
+          - {name: CYCLES, msb: 31, lsb: 0, access: RO, description: "Clock cycles."}
+
+      - name: MEM_ROUTE_CFG
+        offset: 0x20
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: Runtime routing between Local VRAM and Direct System-Memory scanout.
+        fields:
+          - {name: DC_RD_ROUTE, msb: 0, lsb: 0, access: RW, description: "0 = Local VRAM, 1 = Direct System Memory (Host/SoC bus)."}
+          - {name: DC_WB_ROUTE, msb: 1, lsb: 1, access: RW, description: "0 = Local VRAM, 1 = Direct System Memory."}
+          - {name: URGENT_BOOST, msb: 4, lsb: 4, access: RW, description: "1 = force maximum AXI ARQOS=0xF for DC reads."}
+
+  - name: CHIP_SYS
+    base: 0x2200
+    size: 0x0100
+    description: Standalone/MPW chip identification, Boot sequencer, OTP/eFuse, PVT monitor, Bus Watchdog, and DFT status.
+    registers:
+      - name: CHIP_ID
+        offset: 0x00
+        access: RO
+        reset: 0x4E493535
+        shadowed: false
+        description: ASCII chip identifier "NI55" (nicodc ICS55).
+        fields:
+          - {name: MAGIC, msb: 31, lsb: 0, access: RO, description: "Fixed ASCII 'NI55'."}
+
+      - name: BOOT_STATUS
+        offset: 0x04
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Power-on boot sequencer and strap pin telemetry.
+        fields:
+          - {name: BOOT_DONE, msb: 0, lsb: 0, access: RO, description: "1 = boot sequence finished."}
+          - {name: SPI_OK, msb: 1, lsb: 1, access: RO, description: "1 = external SPI flash header valid."}
+          - {name: OTP_OK, msb: 2, lsb: 2, access: RO, description: "1 = OTP/eFuse trim loaded."}
+          - {name: STRAP_MODE, msb: 7, lsb: 4, access: RO, description: "Latched boot/mem-mode strap pins."}
+
+      - name: OTP_CTRL
+        offset: 0x08
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: eFuse/OTP read controller.
+        fields:
+          - {name: RD_START, msb: 0, lsb: 0, access: WO, description: "Write 1 to read OTP word at OTP_ADDR."}
+          - {name: BUSY, msb: 16, lsb: 16, access: RO, description: "1 = OTP read in progress."}
+
+      - name: OTP_ADDR
+        offset: 0x0C
+        access: RW
+        reset: 0x00000000
+        shadowed: false
+        description: OTP word index (0..63).
+        fields:
+          - {name: WORD_ADDR, msb: 5, lsb: 0, access: RW, description: "OTP word address."}
+
+      - name: OTP_RDATA
+        offset: 0x10
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: Last read 32-bit OTP/eFuse word.
+        fields:
+          - {name: DATA, msb: 31, lsb: 0, access: RO, description: "OTP data word."}
+
+      - name: WDOG_CTRL
+        offset: 0x14
+        access: RW
+        reset: 0x000F0001
+        shadowed: false
+        description: AXI bus hang watchdog configuration.
+        fields:
+          - {name: ENABLE, msb: 0, lsb: 0, access: RW, description: "1 = enable AXI transaction timeout watchdog."}
+          - {name: TIMEOUT_SHIFT, msb: 20, lsb: 16, access: RW, description: "Timeout threshold = 2^TIMEOUT_SHIFT cycles (default 2^15)."}
+
+      - name: DFT_STATUS
+        offset: 0x18
+        access: RO
+        reset: 0x00000000
+        shadowed: false
+        description: MBIST and DFT self-test status summary.
+        fields:
+          - {name: MBIST_DONE, msb: 0, lsb: 0, access: RO, description: "1 = MBIST run completed."}
+          - {name: MBIST_PASS, msb: 1, lsb: 1, access: RO, description: "1 = all SRAM macros passed MBIST."}
+          - {name: SCAN_ACTIVE, msb: 4, lsb: 4, access: RO, description: "1 = scan test mode strap active."}

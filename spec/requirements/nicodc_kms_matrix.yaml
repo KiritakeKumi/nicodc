@@ -1,0 +1,394 @@
+# SPDX-License-Identifier: CERN-OHL-S-2.0 OR LicenseRef-NICOWORKS-Commercial
+# Copyright (c) 2026 Kiritake Kumi
+
+# nicodc KMS Requirements Traceability Matrix (D0-01)
+# Maps Linux DRM/KMS properties & capabilities -> IGT GPU Tools test suites -> nicodc hardware units.
+
+schema_version: 1
+spec_version: "0.1"
+project: nicodc
+status: draft
+date: "2026-12-11"
+references:
+  - docs/architecture.md
+  - spec/regmap/nicodc_regmap.yaml
+  - spec/fixedpoint/nicodc_fixedpoint.yaml
+
+capabilities:
+  - id: CRTC
+    name: CRTC Core & Timing Generator
+    summary: Single CRTC (register space reserved for N), programmable VESA/CTA timing, shadow-buffered atomic commits, vblank/vline interrupts, background color, underflow detection, and built-in test pattern generator.
+    kms_object: DRM_MODE_OBJECT_CRTC
+    kms_properties:
+      - name: ACTIVE
+        description: Enable or disable CRTC scanout and timing generator.
+        regmap_refs: [CRTC0.CTRL.ENABLE]
+      - name: MODE_ID
+        description: Programmable H/V active, front porch, sync width, back porch, and sync/DE polarity.
+        regmap_refs:
+          - CRTC0.H_ACTIVE
+          - CRTC0.H_FP
+          - CRTC0.H_SYNC
+          - CRTC0.H_BP
+          - CRTC0.V_ACTIVE
+          - CRTC0.V_FP
+          - CRTC0.V_SYNC
+          - CRTC0.V_BP
+          - CRTC0.POLARITY
+      - name: OUT_FENCE_PTR
+        description: Atomic commit completion signaled at vblank via shadow register latch and ACTIVE_SEQ match.
+        regmap_refs: [CRTC0.COMMIT, CRTC0.COMMIT_SEQ, CRTC0.ACTIVE_SEQ, GLOBAL.IRQ_STATUS.VBLANK]
+      - name: BACKGROUND_COLOR
+        description: 10-bit/channel CRTC canvas background color expanded to internal U0.12.
+        regmap_refs: [CRTC0.BG_COLOR]
+      - name: VBLANK_VLINE_EVENTS
+        description: Frame-accurate vblank and programmable scanline (vline) interrupts plus underflow counter/IRQ.
+        regmap_refs: [CRTC0.VLINE_POS, CRTC0.UNDERFLOW_CNT, GLOBAL.IRQ_STATUS, GLOBAL.IRQ_ENABLE]
+      - name: TEST_PATTERN
+        description: Built-in solid/color-bar/checker/ramp pattern generator bypassing plane fetch for bring-up.
+        regmap_refs: [CRTC0.PATTERN_CTRL]
+    igt_suites:
+      - kms_atomic
+      - kms_flip
+      - kms_vblank
+      - kms_properties
+    hw_units:
+      - nicodc_regfile
+      - nicodc_timing_gen
+      - nicodc_pattern_gen
+      - nicodc_irq_ctrl
+
+  - id: PRIMARY
+    name: Primary Plane (Plane 0)
+    summary: Full-screen or windowed RGB scanout plane supporting linear and nicogpu t64k tiled buffers, zpos, plane/pixel alpha blending, and per-plane color pipeline.
+    kms_object: DRM_MODE_OBJECT_PLANE
+    plane_type: DRM_PLANE_TYPE_PRIMARY
+    formats: [XRGB8888, ARGB8888, XBGR8888, ABGR8888, RGB565, XRGB2101010, ARGB2101010]
+    modifiers: [DRM_FORMAT_MOD_LINEAR, DRM_FORMAT_MOD_NICOGPU_T64K]
+    kms_properties:
+      - name: FB_ID
+        description: Framebuffer base address, pitch, pixel format, and tiling modifier.
+        regmap_refs: [PLANE0.FORMAT, PLANE0.MODIFIER, PLANE0.FB_ADDR0_LO, PLANE0.FB_ADDR0_HI, PLANE0.FB_PITCH0]
+      - name: SRC_X_Y_W_H
+        description: Source surface dimensions (1:1 scanout on primary).
+        regmap_refs: [PLANE0.SRC_SIZE]
+      - name: CRTC_X_Y_W_H
+        description: Destination rectangle on CRTC canvas (signed X/Y with hardware clipping).
+        regmap_refs: [PLANE0.DST_POS, PLANE0.DST_SIZE]
+      - name: zpos
+        description: Mutable plane stacking order (0..3, tie-broken by plane index).
+        regmap_refs: [PLANE0.ZPOS]
+      - name: alpha
+        description: Per-plane constant alpha (U0.8, 0..255).
+        regmap_refs: [PLANE0.ALPHA]
+      - name: pixel blend mode
+        description: Pre-multiplied, Coverage, or None pixel alpha blending.
+        regmap_refs: [PLANE0.BLEND_MODE]
+    igt_suites:
+      - kms_atomic
+      - kms_plane
+      - kms_plane_alpha_blend
+      - kms_flip
+      - kms_properties
+    hw_units:
+      - nicodc_dma_fetch
+      - nicodc_t64k_untile
+      - nicodc_unpack
+      - nicodc_plane_color
+      - nicodc_compositor
+
+  - id: OVERLAY0
+    name: RGB Overlay Plane (Plane 1)
+    summary: General-purpose RGB overlay plane supporting linear and t64k layouts, zpos, alpha blending, and per-plane color pipeline.
+    kms_object: DRM_MODE_OBJECT_PLANE
+    plane_type: DRM_PLANE_TYPE_OVERLAY
+    formats: [XRGB8888, ARGB8888, XBGR8888, ABGR8888, RGB565, XRGB2101010, ARGB2101010]
+    modifiers: [DRM_FORMAT_MOD_LINEAR, DRM_FORMAT_MOD_NICOGPU_T64K]
+    kms_properties:
+      - name: FB_ID
+        description: RGB framebuffer address, pitch, format, and linear/t64k modifier.
+        regmap_refs: [PLANE1.FORMAT, PLANE1.MODIFIER, PLANE1.FB_ADDR0_LO, PLANE1.FB_ADDR0_HI, PLANE1.FB_PITCH0]
+      - name: SRC_X_Y_W_H
+        description: Source rectangle dimensions.
+        regmap_refs: [PLANE1.SRC_SIZE]
+      - name: CRTC_X_Y_W_H
+        description: Signed destination position and size on CRTC canvas.
+        regmap_refs: [PLANE1.DST_POS, PLANE1.DST_SIZE]
+      - name: zpos
+        description: Mutable plane z-order (0..3).
+        regmap_refs: [PLANE1.ZPOS]
+      - name: alpha
+        description: Per-plane constant alpha (U0.8).
+        regmap_refs: [PLANE1.ALPHA]
+      - name: pixel blend mode
+        description: Pre-multiplied, Coverage, or None blending.
+        regmap_refs: [PLANE1.BLEND_MODE]
+    igt_suites:
+      - kms_atomic
+      - kms_plane
+      - kms_plane_alpha_blend
+      - kms_properties
+    hw_units:
+      - nicodc_dma_fetch
+      - nicodc_t64k_untile
+      - nicodc_unpack
+      - nicodc_plane_color
+      - nicodc_compositor
+
+  - id: OVERLAY1_YUV_SCALER
+    name: YUV + Polyphase Scaler Overlay Plane (Plane 2)
+    summary: Video overlay supporting RGB plus semi-planar YUV 4:2:0 (NV12/P010) from nicovpu in linear or t64k layout, programmable 3x3 YUV->RGB CSC, and separable 8-tap H x 4-tap V 64-phase polyphase FIR scaler (0.5x to 4.0x).
+    kms_object: DRM_MODE_OBJECT_PLANE
+    plane_type: DRM_PLANE_TYPE_OVERLAY
+    formats: [XRGB8888, ARGB8888, XBGR8888, ABGR8888, RGB565, XRGB2101010, ARGB2101010, NV12, P010]
+    modifiers: [DRM_FORMAT_MOD_LINEAR, DRM_FORMAT_MOD_NICOGPU_T64K]
+    scale_limits:
+      min_factor: 0.5
+      max_factor: 4.0
+    kms_properties:
+      - name: FB_ID
+        description: Single-plane RGB or dual-plane Y/UV (FB_ADDR0/1, FB_PITCH0/1) framebuffer with linear/t64k modifier.
+        regmap_refs:
+          - PLANE2.FORMAT
+          - PLANE2.MODIFIER
+          - PLANE2.FB_ADDR0_LO
+          - PLANE2.FB_ADDR0_HI
+          - PLANE2.FB_PITCH0
+          - PLANE2.FB_ADDR1_LO
+          - PLANE2.FB_ADDR1_HI
+          - PLANE2.FB_PITCH1
+      - name: COLOR_ENCODING
+        description: YUV->RGB color matrix (BT.601, BT.709, BT.2020) programmed into CSC_COEFF[0..8].
+        regmap_refs: [PLANE2.CTRL.CSC_EN, PLANE2.CSC_COEFF0, PLANE2.CSC_COEFF8]
+      - name: COLOR_RANGE
+        description: Limited or full range offset/scaling programmed into CSC_OFFSET[0..2] and CSC_COEFF[0..8].
+        regmap_refs: [PLANE2.CSC_OFFSET0, PLANE2.CSC_OFFSET2]
+      - name: SCALING_FILTER
+        description: Programmable 8x4 64-phase polyphase FIR or nearest-neighbor scaling from SRC_SIZE to DST_SIZE.
+        regmap_refs:
+          - PLANE2.CTRL.SCALER_EN
+          - PLANE2.SRC_SIZE
+          - PLANE2.DST_SIZE
+          - PLANE2.SCALER_CTRL
+          - PLANE2.SCALER_STEP_X
+          - PLANE2.SCALER_STEP_Y
+          - PLANE2.SCALER_COEFF_IDX
+          - PLANE2.SCALER_COEFF_DATA
+      - name: zpos
+        description: Mutable plane z-order (0..3).
+        regmap_refs: [PLANE2.ZPOS]
+      - name: alpha
+        description: Per-plane constant alpha (U0.8).
+        regmap_refs: [PLANE2.ALPHA]
+      - name: pixel blend mode
+        description: Pre-multiplied, Coverage, or None blending.
+        regmap_refs: [PLANE2.BLEND_MODE]
+    igt_suites:
+      - kms_atomic
+      - kms_plane
+      - kms_plane_alpha_blend
+      - kms_plane_scaling
+      - kms_properties
+    hw_units:
+      - nicodc_dma_fetch
+      - nicodc_t64k_untile
+      - nicodc_unpack
+      - nicodc_scaler
+      - nicodc_plane_color
+      - nicodc_compositor
+
+  - id: CURSOR
+    name: Hardware Cursor Plane (Plane 3)
+    summary: ARGB8888 hardware cursor plane up to 256x256 pixels with signed screen coordinates, hardware edge clipping, and top-priority default zpos.
+    kms_object: DRM_MODE_OBJECT_PLANE
+    plane_type: DRM_PLANE_TYPE_CURSOR
+    formats: [ARGB8888]
+    modifiers: [DRM_FORMAT_MOD_LINEAR, DRM_FORMAT_MOD_NICOGPU_T64K]
+    max_dimensions: [256, 256]
+    kms_properties:
+      - name: FB_ID
+        description: Cursor ARGB8888 buffer up to 256x256.
+        regmap_refs: [PLANE3.FORMAT, PLANE3.FB_ADDR0_LO, PLANE3.FB_ADDR0_HI, PLANE3.FB_PITCH0]
+      - name: CRTC_X_Y_W_H
+        description: Signed S16 cursor coordinates supporting partial off-screen placement on all four edges.
+        regmap_refs: [PLANE3.DST_POS, PLANE3.DST_SIZE, PLANE3.SRC_SIZE]
+      - name: zpos
+        description: Default topmost zpos (3), mutable within 0..3.
+        regmap_refs: [PLANE3.ZPOS]
+      - name: alpha
+        description: Per-plane constant alpha and pixel blend mode.
+        regmap_refs: [PLANE3.ALPHA, PLANE3.BLEND_MODE]
+    igt_suites:
+      - kms_cursor_crc
+      - kms_atomic
+      - kms_plane_alpha_blend
+      - kms_properties
+    hw_units:
+      - nicodc_dma_fetch
+      - nicodc_t64k_untile
+      - nicodc_unpack
+      - nicodc_compositor
+
+  - id: COLOR_PIPELINE
+    name: Per-Plane (drm_colorop) & CRTC Color Management + Dithering
+    summary: Internal U0.12 color pipeline providing per-plane CSC -> 256-entry degamma 1D LUT -> 3x3 CTM -> 256-entry output 1D LUT (mapped to Linux 6.19+ drm_colorop), legacy CRTC degamma/CTM/gamma, and 4x4 Bayer spatial dithering to 8/6 bpc.
+    kms_object: DRM_MODE_OBJECT_COLOROP_AND_CRTC
+    kms_properties:
+      - name: COLOR_PIPELINE
+        description: Per-plane drm_colorop chain (CSC -> 1D degamma LUT -> 3x3 CTM -> 1D gamma LUT).
+        regmap_refs:
+          - COLOR.DEGAMMA_LUT_IDX
+          - COLOR.DEGAMMA_LUT_DATA
+          - COLOR.GAMMA_LUT_IDX
+          - COLOR.GAMMA_LUT_DATA
+          - COLOR.PLANE_CTM_SEL
+          - COLOR.PLANE_CTM_COEFF0
+      - name: DEGAMMA_LUT
+        description: Legacy CRTC 256-entry 12-bit 1D degamma LUT with piecewise linear interpolation.
+        regmap_refs: [COLOR.CRTC_COLOR_CTRL.DEGAMMA_EN, COLOR.DEGAMMA_LUT_IDX, COLOR.DEGAMMA_LUT_DATA]
+      - name: CTM
+        description: Legacy CRTC 3x3 signed S3.12 color transformation matrix.
+        regmap_refs: [COLOR.CRTC_COLOR_CTRL.CTM_EN, COLOR.CRTC_CTM_COEFF0, COLOR.CRTC_CTM_COEFF8]
+      - name: GAMMA_LUT
+        description: Legacy CRTC 256-entry 12-bit 1D gamma LUT with piecewise linear interpolation.
+        regmap_refs: [COLOR.CRTC_COLOR_CTRL.GAMMA_EN, COLOR.GAMMA_LUT_IDX, COLOR.GAMMA_LUT_DATA]
+      - name: DITHERING
+        description: 4x4 Bayer ordered spatial dithering from internal 12 bpc to 8 bpc or 6 bpc output.
+        regmap_refs: [CRTC0.DITHER_CTRL]
+    igt_suites:
+      - kms_color
+      - kms_atomic
+      - kms_properties
+    hw_units:
+      - nicodc_plane_color
+      - nicodc_crtc_color
+      - nicodc_dither
+
+  - id: WRITEBACK
+    name: Writeback Connector & DMA
+    summary: Captures post-CRTC composited frame back to system memory in linear XRGB8888 or ARGB2101010 format for headless verification and IGT kms_writeback.
+    kms_object: DRM_MODE_OBJECT_CONNECTOR
+    connector_type: DRM_MODE_CONNECTOR_WRITEBACK
+    formats: [XRGB8888, ARGB2101010]
+    kms_properties:
+      - name: WRITEBACK_FB_ID
+        description: Destination linear buffer address, pitch, and format for one-shot frame capture.
+        regmap_refs: [WRITEBACK.WB_CTRL, WRITEBACK.WB_FORMAT, WRITEBACK.WB_ADDR_LO, WRITEBACK.WB_ADDR_HI, WRITEBACK.WB_PITCH]
+      - name: WRITEBACK_PIXEL_FORMATS
+        description: Immutable blob advertising XRGB8888 and ARGB2101010 support.
+        regmap_refs: [WRITEBACK.WB_FORMAT, GLOBAL.CAPS.HAS_WRITEBACK]
+      - name: WRITEBACK_OUT_FENCE_PTR
+        description: Completion signaled via WB_DONE interrupt and WB_STATUS.DONE.
+        regmap_refs: [WRITEBACK.WB_STATUS, GLOBAL.IRQ_STATUS.WB_DONE]
+    igt_suites:
+      - kms_writeback
+      - kms_atomic
+      - kms_properties
+    hw_units:
+      - nicodc_writeback_dma
+      - nicodc_irq_ctrl
+
+  - id: CRC
+    name: Per-Channel Frame CRC Engine
+    summary: Computes per-frame IEEE 802.3 CRC-32 independently on R, G, and B channels over active pixels after dithering, exposed via DRM debugfs for IGT igt_pipe_crc.
+    kms_object: DRM_CRTC_CRC
+    kms_properties:
+      - name: debugfs_crc_control
+        description: Enable/select CRC capture source and read per-frame R/G/B 32-bit digests on vblank.
+        regmap_refs: [CRTC0.CRC_CTRL, CRTC0.CRC_R, CRTC0.CRC_G, CRTC0.CRC_B]
+    igt_suites:
+      - kms_cursor_crc
+      - kms_plane
+      - kms_plane_alpha_blend
+      - kms_plane_scaling
+      - kms_color
+    hw_units:
+      - nicodc_crc
+
+  - id: CONNECTOR_DVI_QSFP_HDMI
+    name: DVI 1.0 TMDS Output over QSFP-HDMI PHY
+    summary: Royalty-free DVI 1.0 single-link TMDS (<=165 MHz, 8 bpc RGB) serialized through Arria 10 fPLL + Native PHY with {1,2,4,5}x oversampling, HPD debouncing, Bus 1 I2C master (DS250DF810 retimer, NB7NQ621M level-shifter, EDID), and Avalon-MM dynamic reconfiguration bridge.
+    kms_object: DRM_MODE_OBJECT_CONNECTOR
+    connector_type: DRM_MODE_CONNECTOR_DVID
+    max_pixel_clock_khz: 165000
+    kms_properties:
+      - name: EDID
+        description: DDC EDID read over Bus 1 I2C master (slave 0x50), parsed by kernel drm_edid.
+        regmap_refs: [QSFP_HDMI_PHY.I2C_CTRL, QSFP_HDMI_PHY.I2C_STAT, QSFP_HDMI_PHY.I2C_ADDR, QSFP_HDMI_PHY.I2C_REG, QSFP_HDMI_PHY.I2C_WDATA, QSFP_HDMI_PHY.I2C_RDATA]
+      - name: DPMS
+        description: Enable/disable TMDS link and PHY TX lanes.
+        regmap_refs: [QSFP_HDMI_PHY.PHY_CTRL, QSFP_HDMI_PHY.PHY_STATUS]
+      - name: HOTPLUG_DETECT
+        description: Raw and debounced HPD status with interrupt generation on edge transitions.
+        regmap_refs: [QSFP_HDMI_PHY.PHY_CTRL.HPD_DEBOUNCE_MS, QSFP_HDMI_PHY.PHY_STATUS.HPD_RAW, QSFP_HDMI_PHY.PHY_STATUS.HPD_DEBOUNCED, GLOBAL.IRQ_STATUS.HPD_CHANGE]
+      - name: PHY_CLOCK_RECONFIG
+        description: Oversampling factor {1,2,4,5}, measured TX frequency counter, and Avalon-MM reconfig bridge for Arria 10 fPLL + Native PHY.
+        regmap_refs:
+          - QSFP_HDMI_PHY.OVERSAMPLE_CFG
+          - QSFP_HDMI_PHY.TX_CLK_FREQ_HZ
+          - QSFP_HDMI_PHY.RECFG_CTRL
+          - QSFP_HDMI_PHY.RECFG_ADDR
+          - QSFP_HDMI_PHY.RECFG_WDATA
+          - QSFP_HDMI_PHY.RECFG_RDATA
+    igt_suites:
+      - kms_atomic
+      - kms_flip
+      - kms_vblank
+      - kms_properties
+    hw_units:
+      - nicodc_tmds_enc
+      - nicodc_qsfp_phy_ctrl
+      - nicodc_i2c_master
+      - nicodc_reconfig_bridge
+
+igt_suite_index:
+  kms_atomic:
+    capabilities: [CRTC, PRIMARY, OVERLAY0, OVERLAY1_YUV_SCALER, CURSOR, COLOR_PIPELINE, WRITEBACK, CONNECTOR_DVI_QSFP_HDMI]
+    purpose: Validates atomic commit semantics, shadow register vblank latching, and property validation.
+  kms_plane:
+    capabilities: [PRIMARY, OVERLAY0, OVERLAY1_YUV_SCALER, CRC]
+    purpose: Validates pixel formats, linear/t64k modifiers, plane positioning, clipping, and CRC consistency.
+  kms_plane_alpha_blend:
+    capabilities: [PRIMARY, OVERLAY0, OVERLAY1_YUV_SCALER, CURSOR, CRC]
+    purpose: Validates zpos ordering, plane alpha, and premultiplied/coverage/none pixel blend modes.
+  kms_plane_scaling:
+    capabilities: [OVERLAY1_YUV_SCALER, CRC]
+    purpose: Validates 0.5x..4.0x polyphase FIR scaling across RGB and NV12/P010 YUV buffers.
+  kms_cursor_crc:
+    capabilities: [CURSOR, CRC]
+    purpose: Validates hardware cursor positioning, off-screen clipping, sizes up to 256x256, and CRC match vs software reference.
+  kms_color:
+    capabilities: [COLOR_PIPELINE, CRC]
+    purpose: Validates per-plane drm_colorop and CRTC degamma LUT, 3x3 CTM, gamma LUT, and dithering.
+  kms_writeback:
+    capabilities: [WRITEBACK]
+    purpose: Validates writeback connector XRGB8888/ARGB2101010 memory capture and out-fence signaling.
+  kms_flip:
+    capabilities: [CRTC, PRIMARY, CONNECTOR_DVI_QSFP_HDMI]
+    purpose: Validates page flip vblank synchronization, ACTIVE_SEQ event delivery, and frame pacing.
+  kms_vblank:
+    capabilities: [CRTC, CONNECTOR_DVI_QSFP_HDMI]
+    purpose: Validates vblank/vline timing accuracy and interrupt delivery.
+  kms_properties:
+    capabilities: [CRTC, PRIMARY, OVERLAY0, OVERLAY1_YUV_SCALER, CURSOR, COLOR_PIPELINE, WRITEBACK, CONNECTOR_DVI_QSFP_HDMI]
+    purpose: Validates DRM/KMS property enumeration, ranges, immutability, and invalid-argument rejection.
+
+hw_unit_index:
+  nicodc_regfile: AXI-Lite BAR2 MMIO slave, shadow register banks, and atomic vblank commit controller.
+  nicodc_irq_ctrl: Interrupt status/enable aggregation (vblank, vline, underflow, wb_done, hpd, i2c, recfg).
+  nicodc_dma_fetch: Isochronous AXI read DMA with prefetch FIFOs and watermark-driven AxQOS urgency escalation.
+  nicodc_t64k_untile: 8-line buffer and nicogpu t64k 64 KiB tile / 256 B Morton micro-tile address & untile engine.
+  nicodc_unpack: Pixel format unpacker (XRGB/ARGB/XBGR/ABGR8888, RGB565, XRGB/ARGB2101010, NV12, P010) to U0.12 RGB + U0.8 alpha.
+  nicodc_scaler: Separable 8-tap H x 4-tap V 64-phase polyphase FIR scaler for Overlay 1.
+  nicodc_plane_color: Per-plane YUV->RGB 3x3 CSC, 1D degamma LUT, 3x3 CTM, and 1D output LUT.
+  nicodc_compositor: Multi-plane zpos sorter, window clipper, background canvas, and U0.12 alpha blender.
+  nicodc_crtc_color: CRTC-level degamma 1D LUT, 3x3 CTM, and gamma 1D LUT.
+  nicodc_dither: 4x4 Bayer spatial ordered dithering (12 bpc -> 8/6 bpc).
+  nicodc_crc: Per-channel IEEE 802.3 CRC-32 generator over active post-dither pixels.
+  nicodc_writeback_dma: AXI write DMA for linear XRGB8888 / ARGB2101010 writeback frames.
+  nicodc_pattern_gen: Built-in test pattern generator (solid, color bars, checker, ramp).
+  nicodc_timing_gen: Programmable display timing generator (DE, HSYNC, VSYNC, vblank/vline) in clk_pix domain.
+  nicodc_tmds_enc: DVI 1.0 8b/10b TMDS encoder with DC balance disparity tracking.
+  nicodc_qsfp_phy_ctrl: QSFP-HDMI transceiver control, oversampling {1,2,4,5}, TX clock frequency meter, and HPD debouncer.
+  nicodc_i2c_master: Bus 1 I2C controller for DS250DF810 retimer, NB7NQ621M level-shifter, and DDC EDID.
+  nicodc_reconfig_bridge: MMIO-to-Avalon-MM bridge for Arria 10 fPLL and Native PHY dynamic reconfiguration.
