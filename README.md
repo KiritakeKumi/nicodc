@@ -36,7 +36,7 @@ It exists as a sister project of nicogpu, used to work with nicogpu to implement
 | [`model/`](model/) | Bit-exact C++ reference pixel model (`nicodc::`) and unit tests |
 | [`sim/`](sim/) | Verilator testbenches covering primitives, core, color pipeline, DMA/scaler, PHY/DPI, FPGA shell, SoC macro, and full chip |
 | [`sw/nicodc/`](sw/nicodc/) | Unified Linux DRM/KMS driver (`nicodc.ko` — PCIe & Platform/DT), KMS bring-up tool, and Device Tree binding |
-| [`docs/`](docs/) | English architecture, register map, MS1768 FPGA build/bring-up, and SoC integration guides |
+| [`docs/`](docs/) | architecture, register map, MS1768 FPGA build/bring-up, and SoC integration guides |
 
 ## Quick Start
 
@@ -91,6 +91,7 @@ See [`docs/ms1768-fpga-guide.md`](docs/ms1768-fpga-guide.md) for hardware setup,
 - [`docs/ms1768-fpga-guide.md`](docs/ms1768-fpga-guide.md) — Microsoft 1768 Arria 10 FPGA example project, build, QSPI flash, and bring-up guide
 - [`docs/soc-integration.md`](docs/soc-integration.md) — Integrating `nicodc_soc_macro` / `nicodc_soc_macro_apb` into an ASIC or SoC
 - [`sw/nicodc/README.md`](sw/nicodc/README.md) — Building and using the Linux DRM/KMS driver (`nicodc.ko`)
+- [`docs/fpga-demo.md`](docs/fpga-demo.md) — Testing with FPGAs on Wayland or Xorg
 
 ## Licensing
 
