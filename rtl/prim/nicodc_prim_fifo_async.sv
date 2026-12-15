@@ -16,7 +16,8 @@
 module nicodc_prim_fifo_async #(
     parameter int    DEPTH         = 512,
     parameter int    DATA_W        = 64,
-    parameter string FPGA_RAMSTYLE = "M20K"
+    parameter string FPGA_RAMSTYLE = "M20K",
+    parameter bit    USE_REGFILE   = 1'b0   // 1 = standard-cell DFF storage (ICS55 1RW-only CDC mode)
 ) (
     input  logic                        wr_clk,
     input  logic                        wr_rst_n,
@@ -146,24 +147,51 @@ module nicodc_prim_fifo_async #(
     assign rd_empty      = !out_valid;
 
     // -------------------------------------------------------------------------
-    // Dual-Port Synchronous SRAM Storage
+    // Storage Backend: Standard-Cell DFF Regfile (USE_REGFILE=1) or 2P SRAM (0)
     // -------------------------------------------------------------------------
-    nicodc_prim_ram_2p #(
-        .DEPTH         (DEPTH),
-        .DATA_W        (DATA_W),
-        .INIT_ZERO     (1'b0),
-        .FPGA_RAMSTYLE (FPGA_RAMSTYLE)
-    ) u_ram (
-        .wr_clk       (wr_clk),
-        .wr_en        (wr_fire),
-        .wr_addr      (wr_bin[AW-1:0]),
-        .wr_data      (wr_data),
-        .rd_clk       (rd_clk),
-        .rd_en        (ram_rd_en),
-        .rd_addr      (ram_rd_bin[AW-1:0]),
-        .rd_data      (rd_data),
-        .dft_mbist_en (dft_mbist_en),
-        .dft_ema      (dft_ema)
-    );
+    generate
+        if (USE_REGFILE) begin : g_dff_storage
+            // Synthesizable standard-cell DFF array for small CDC FIFOs (e.g. DEPTH <= 32)
+            // when targeting 1RW-only SRAM libraries (such as open-source ics55_ecos_sram).
+            logic [DATA_W-1:0] mem_dff [0:DEPTH-1];
+`ifndef SYNTHESIS
+            logic              unused_dff_dft;
+            assign unused_dff_dft = &{1'b0, dft_mbist_en, dft_ema, (FPGA_RAMSTYLE.len() != 0)};
+`else
+            logic              unused_dff_dft;
+            assign unused_dff_dft = &{1'b0, dft_mbist_en, dft_ema};
+`endif
+
+            always_ff @(posedge wr_clk) begin
+                if (wr_fire) begin
+                    mem_dff[wr_bin[AW-1:0]] <= wr_data;
+                end
+            end
+
+            always_ff @(posedge rd_clk) begin
+                if (ram_rd_en) begin
+                    rd_data <= mem_dff[ram_rd_bin[AW-1:0]];
+                end
+            end
+        end else begin : g_sram_2p_storage
+            nicodc_prim_ram_2p #(
+                .DEPTH         (DEPTH),
+                .DATA_W        (DATA_W),
+                .INIT_ZERO     (1'b0),
+                .FPGA_RAMSTYLE (FPGA_RAMSTYLE)
+            ) u_ram (
+                .wr_clk       (wr_clk),
+                .wr_en        (wr_fire),
+                .wr_addr      (wr_bin[AW-1:0]),
+                .wr_data      (wr_data),
+                .rd_clk       (rd_clk),
+                .rd_en        (ram_rd_en),
+                .rd_addr      (ram_rd_bin[AW-1:0]),
+                .rd_data      (rd_data),
+                .dft_mbist_en (dft_mbist_en),
+                .dft_ema      (dft_ema)
+            );
+        end
+    endgenerate
 
 endmodule

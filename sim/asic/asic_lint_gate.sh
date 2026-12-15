@@ -240,6 +240,8 @@ for pmod in nicodc_prim_ram_2p nicodc_prim_ram_1p nicodc_prim_icg nicodc_prim_sy
             nicodc_prim_mcp nicodc_prim_rst_sync nicodc_prim_clk_mux nicodc_prim_fifo_async; do
   run_lint "rtl/prim/${pmod}" "$pmod" "${PRIM_SRCS[@]}"
 done
+run_lint "rtl/prim/nicodc_prim_ram_1p [HAS_WBE=1]" nicodc_prim_ram_1p -GHAS_WBE=1 -GDATA_W=32 "${PRIM_SRCS[@]}"
+run_lint "rtl/prim/nicodc_prim_fifo_async [USE_REGFILE=1]" nicodc_prim_fifo_async -GDEPTH=32 -GDATA_W=32 -GUSE_REGFILE=1 "${PRIM_SRCS[@]}"
 
 # Core profiles
 run_lint "nicodc_core [MPW_BASIC, HAS_WB=1]" nicodc_core \
@@ -278,11 +280,19 @@ run_lint "nicodc_soc_macro_apb [FULL, WB=1]" nicodc_soc_macro_apb \
 for smod in nicodc_sg_dma_axi nicodc_chip_xbar nicodc_host_par_bridge nicodc_host_pcie_adapt nicodc_vram_stub_ctrl; do
   run_lint "rtl/subsys/${smod}" "$smod" "${SUBSYS_SRCS[@]}"
 done
+run_lint "nicodc_chip_xbar [EXT_GPU=1, NO_DMA, 48b]" nicodc_chip_xbar \
+  -GHAS_EXT_GPU_MST=1 -GHAS_SG_DMA=0 -GGPU_ADDR_W=48 -GGPU_ID_W=4 "${SUBSYS_SRCS[@]}"
+run_lint "nicodc_host_par_bridge [CDC_USE_REGFILE=1]" nicodc_host_par_bridge \
+  -GCDC_USE_REGFILE=1 "${SUBSYS_SRCS[@]}"
+run_lint "nicodc_vram_stub_ctrl [EXT_DATA_W=32]" nicodc_vram_stub_ctrl \
+  -GEXT_DATA_W=32 "${SUBSYS_SRCS[@]}"
 
 # Chip System (CRU, Boot/OTP, DFT, JTAG Debug)
 for cmod in nicodc_ics55_pll_wrap nicodc_cru nicodc_boot_otp nicodc_dft_ctrl nicodc_jtag_debug; do
   run_lint "rtl/chip/${cmod}" "$cmod" "${CHIP_SYS_SRCS[@]}"
 done
+run_lint "nicodc_dft_ctrl [MBIST_ADDR_DEPTH=1024]" nicodc_dft_ctrl \
+  -GMBIST_ADDR_DEPTH=1024 "${CHIP_SYS_SRCS[@]}"
 
 # Standalone ASIC Top (if present from T8)
 if [ -f "$REPO/rtl/chip/nicodc_standalone_top.sv" ]; then
@@ -303,8 +313,14 @@ if [ -f "$REPO/rtl/chip/nicodc_standalone_top.sv" ]; then
     "$REPO/rtl/chip/nicodc_standalone_top.sv"
   )
   run_lint "nicodc_standalone_top [FULL]" nicodc_standalone_top "${STANDALONE_SRCS[@]}"
+  run_lint "nicodc_standalone_top [MPW_BASIC + FUSED_GPU, 32b]" nicodc_standalone_top \
+    -GPROFILE_ID=1 -GHOST_IF_MODE=0 -GEXT_VRAM_DATA_W=32 -GHAS_SG_DMA=0 \
+    -GHAS_EXT_GPU=1 -GEXT_GPU_ADDR_W=48 -GCDC_USE_REGFILE=1 "${STANDALONE_SRCS[@]}"
   if [ -f "$REPO/rtl/chip/nicodc_padring.sv" ]; then
-    run_lint "nicodc_padring [FULL]" nicodc_padring "${STANDALONE_SRCS[@]}" "$REPO/rtl/chip/nicodc_padring.sv"
+    run_lint "nicodc_padring [FULL, 16b]" nicodc_padring "${STANDALONE_SRCS[@]}" "$REPO/rtl/chip/nicodc_padring.sv"
+    run_lint "nicodc_padring [MPW_BASIC, 32b, NO_DMA]" nicodc_padring \
+      -GPROFILE_ID=1 -GEXT_VRAM_DATA_W=32 -GHAS_SG_DMA=0 -GCDC_USE_REGFILE=1 \
+      "${STANDALONE_SRCS[@]}" "$REPO/rtl/chip/nicodc_padring.sv"
   fi
 else
   echo "  [INFO] rtl/chip/nicodc_standalone_top.sv not present yet (will be linted once T8 lands)."

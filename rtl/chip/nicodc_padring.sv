@@ -12,7 +12,8 @@
 //   ----------------------------------------+-------------+---------------------------------
 //   1. Clocks & Reset                       |      4      | 3.3V Schmitt IN (refclk, ext_pixclk, por_n, ext_rst_n)
 //   2. Host Parallel Bus (HOST_IF_MODE=0)   |     24      | 3.3V CMOS 8mA (hb_clk/rst_n/cs_n/wr/valid/ready/last/irq_n, hb_ad[15:0])
-//   3. External 16b Local VRAM/PSRAM Bus    |     23      | 3.3V CMOS 8mA (cs_n/adv_n/we_n/oe_n/wait, be[1:0], dq[15:0])
+//   3. External Local VRAM/PSRAM Bus        |   23 / 41   | 3.3V CMOS 8mA (cs_n/adv_n/we_n/oe_n/wait, be[W/8-1:0], dq[W-1:0])
+//                                           |  (16b/32b)  |   16-bit: 23 pads (116 total); 32-bit: 41 pads (134 total)
 //   4. Parallel DPI Display Output          |     28      | 3.3V High-Speed 12mA / ODDR (pclk, de, hsync, vsync, d[23:0])
 //   5. DDC/EDID I2C + HPD (HDMI Bridge)     |      3      | 5V-Tolerant Open-Drain IO (scl, sda) + 5V-Tolerant IN (hpd)
 //   6. SPI Boot Flash Master (Mode 0)       |      4      | 3.3V CMOS 4mA (spi_cs_n, spi_sck, spi_mosi, spi_miso)
@@ -40,6 +41,9 @@
 module nicodc_padring #(
     parameter logic [1:0]  PROFILE_ID       = 2'd0,   // 0=FULL (default), 1=MPW_BASIC
     parameter bit          HAS_WRITEBACK    = 1'b1,
+    parameter int          EXT_VRAM_DATA_W  = 16,     // 16 (23 pads, 116 total) or 32 (41 pads, 134 total)
+    parameter bit          HAS_SG_DMA       = 1'b1,
+    parameter bit          CDC_USE_REGFILE  = 1'b0,
     parameter int          VRAM_READ_LAT    = 2,
     parameter int unsigned PLL_LOCK_CYCLES  = 16,
     parameter int unsigned SPI_CLK_DIV      = 2,
@@ -64,14 +68,14 @@ module nicodc_padring #(
     output wire        pad_hb_irq_n,
     inout  wire [15:0] pad_hb_ad,
 
-    // ---- 3. External 16-bit Local VRAM / ADMUX PSRAM Bus (23 pads) ----
-    output wire        pad_vram_cs_n,
-    output wire        pad_vram_adv_n,
-    output wire        pad_vram_we_n,
-    output wire        pad_vram_oe_n,
-    input  wire        pad_vram_wait,
-    output wire [1:0]  pad_vram_be,
-    inout  wire [15:0] pad_vram_dq,
+    // ---- 3. External Local VRAM / ADMUX PSRAM Bus (23 pads @ 16b, 41 pads @ 32b) ----
+    output wire                         pad_vram_cs_n,
+    output wire                         pad_vram_adv_n,
+    output wire                         pad_vram_we_n,
+    output wire                         pad_vram_oe_n,
+    input  wire                         pad_vram_wait,
+    output wire [EXT_VRAM_DATA_W/8-1:0] pad_vram_be,
+    inout  wire [EXT_VRAM_DATA_W-1:0]   pad_vram_dq,
 
     // ---- 4. Parallel DPI Display Output (28 pads: 24b SDR / 16b DDR / 12b DDR) ----
     output wire        pad_dpi_pclk,
@@ -127,15 +131,15 @@ module nicodc_padring #(
     logic [15:0] hb_ad_o;
     logic        hb_oe_o;
 
-    logic        vram_cs_n_o;
-    logic        vram_adv_n_o;
-    logic        vram_we_n_o;
-    logic        vram_oe_n_o;
-    logic        vram_wait_i;
-    logic [1:0]  vram_be_o;
-    logic [15:0] vram_dq_i;
-    logic [15:0] vram_dq_o;
-    logic        vram_dq_oe_o;
+    logic                         vram_cs_n_o;
+    logic                         vram_adv_n_o;
+    logic                         vram_we_n_o;
+    logic                         vram_oe_n_o;
+    logic                         vram_wait_i;
+    logic [EXT_VRAM_DATA_W/8-1:0] vram_be_o;
+    logic [EXT_VRAM_DATA_W-1:0]   vram_dq_i;
+    logic [EXT_VRAM_DATA_W-1:0]   vram_dq_o;
+    logic                         vram_dq_oe_o;
 
     logic        clk_core_int;
     logic        clk_pix_int;
@@ -191,91 +195,126 @@ module nicodc_padring #(
     // =========================================================================
 `ifdef NICODC_TARGET_ICS55
 `ifdef SYNTHESIS
-    // ---- ICS55 3.3V CMOS / 5V-Tolerant Open-Drain Foundry IO Pad Black-Boxes ----
-    ICS55_IO_IN_SMT  u_pad_refclk        (.PAD(pad_refclk),          .Y(refclk_i));
-    ICS55_IO_IN_SMT  u_pad_ext_pixclk    (.PAD(pad_ext_pixclk),      .Y(ext_pixclk_i));
-    ICS55_IO_IN_SMT  u_pad_por_n         (.PAD(pad_por_n),           .Y(por_n_i));
-    ICS55_IO_IN_SMT  u_pad_ext_rst_n     (.PAD(pad_ext_rst_n),       .Y(ext_rst_n_i));
+    // ---- Official ICS55 3.3V GPIO Pad Ring (IC055L_GPIO3P3V_CDG: PDISDU / PDBSDU, 30 um x 119.5 um) ----
+    // PDISDU(PAD, PU, PD, C, IE, ST)
+    // PDBSDU(PAD, OE, PU, PD, A, S0, S1, S2, C, IE, ST)  -- S[2:0] selects drive strength (011=8mA, 111=12mA)
+    PDISDU u_pad_refclk        (.PAD(pad_refclk),          .PU(1'b0), .PD(1'b0), .IE(1'b1), .ST(1'b1), .C(refclk_i));
+    PDISDU u_pad_ext_pixclk    (.PAD(pad_ext_pixclk),      .PU(1'b0), .PD(1'b0), .IE(1'b1), .ST(1'b1), .C(ext_pixclk_i));
+    PDISDU u_pad_por_n         (.PAD(pad_por_n),           .PU(1'b1), .PD(1'b0), .IE(1'b1), .ST(1'b1), .C(por_n_i));
+    PDISDU u_pad_ext_rst_n     (.PAD(pad_ext_rst_n),       .PU(1'b1), .PD(1'b0), .IE(1'b1), .ST(1'b1), .C(ext_rst_n_i));
 
-    ICS55_IO_IN_33   u_pad_hb_clk        (.PAD(pad_hb_clk),          .Y(hb_clk_i));
-    ICS55_IO_IN_33   u_pad_hb_rst_n      (.PAD(pad_hb_rst_n),        .Y(hb_rst_n_i));
-    ICS55_IO_IN_33   u_pad_hb_cs_n       (.PAD(pad_hb_cs_n),         .Y(hb_cs_n_i));
-    ICS55_IO_IN_33   u_pad_hb_wr         (.PAD(pad_hb_wr),           .Y(hb_wr_i));
-    ICS55_IO_IN_33   u_pad_hb_valid      (.PAD(pad_hb_valid),        .Y(hb_valid_i));
-    ICS55_IO_OUT_8MA u_pad_hb_ready      (.A(hb_ready_o),            .PAD(pad_hb_ready));
-    ICS55_IO_IN_33   u_pad_hb_last       (.PAD(pad_hb_last),         .Y(hb_last_i));
-    ICS55_IO_OUT_8MA u_pad_hb_irq_n      (.A(hb_irq_n_o),            .PAD(pad_hb_irq_n));
+    PDISDU u_pad_hb_clk        (.PAD(pad_hb_clk),          .PU(1'b0), .PD(1'b0), .IE(1'b1), .ST(1'b1), .C(hb_clk_i));
+    PDISDU u_pad_hb_rst_n      (.PAD(pad_hb_rst_n),        .PU(1'b1), .PD(1'b0), .IE(1'b1), .ST(1'b1), .C(hb_rst_n_i));
+    PDISDU u_pad_hb_cs_n       (.PAD(pad_hb_cs_n),         .PU(1'b1), .PD(1'b0), .IE(1'b1), .ST(1'b0), .C(hb_cs_n_i));
+    PDISDU u_pad_hb_wr         (.PAD(pad_hb_wr),           .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b0), .C(hb_wr_i));
+    PDISDU u_pad_hb_valid      (.PAD(pad_hb_valid),        .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b0), .C(hb_valid_i));
+    PDBSDU u_pad_hb_ready      (.PAD(pad_hb_ready),        .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(hb_ready_o), .S0(1'b1), .S1(1'b1), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
+    PDISDU u_pad_hb_last       (.PAD(pad_hb_last),         .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b0), .C(hb_last_i));
+    PDBSDU u_pad_hb_irq_n      (.PAD(pad_hb_irq_n),        .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(hb_irq_n_o), .S0(1'b1), .S1(1'b1), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
 
     genvar gi;
     for (gi = 0; gi < 16; gi = gi + 1) begin : gen_pad_hb_ad
-        ICS55_IO_BI_8MA u_pad_hb_ad (
+        PDBSDU u_pad_hb_ad (
             .PAD (pad_hb_ad[gi]),
-            .A   (hb_ad_o[gi]),
             .OE  (hb_oe_o),
-            .Y   (hb_ad_i[gi])
+            .PU  (1'b0),
+            .PD  (1'b1),
+            .A   (hb_ad_o[gi]),
+            .S0  (1'b1),
+            .S1  (1'b1),
+            .S2  (1'b0),
+            .IE  (1'b1),
+            .ST  (1'b0),
+            .C   (hb_ad_i[gi])
         );
     end
 
-    ICS55_IO_OUT_8MA u_pad_vram_cs_n     (.A(vram_cs_n_o),           .PAD(pad_vram_cs_n));
-    ICS55_IO_OUT_8MA u_pad_vram_adv_n    (.A(vram_adv_n_o),          .PAD(pad_vram_adv_n));
-    ICS55_IO_OUT_8MA u_pad_vram_we_n     (.A(vram_we_n_o),           .PAD(pad_vram_we_n));
-    ICS55_IO_OUT_8MA u_pad_vram_oe_n     (.A(vram_oe_n_o),           .PAD(pad_vram_oe_n));
-    ICS55_IO_IN_33   u_pad_vram_wait     (.PAD(pad_vram_wait),       .Y(vram_wait_i));
-    ICS55_IO_OUT_8MA u_pad_vram_be0      (.A(vram_be_o[0]),          .PAD(pad_vram_be[0]));
-    ICS55_IO_OUT_8MA u_pad_vram_be1      (.A(vram_be_o[1]),          .PAD(pad_vram_be[1]));
+    PDBSDU u_pad_vram_cs_n     (.PAD(pad_vram_cs_n),       .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(vram_cs_n_o),  .S0(1'b1), .S1(1'b1), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
+    PDBSDU u_pad_vram_adv_n    (.PAD(pad_vram_adv_n),      .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(vram_adv_n_o), .S0(1'b1), .S1(1'b1), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
+    PDBSDU u_pad_vram_we_n     (.PAD(pad_vram_we_n),       .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(vram_we_n_o),  .S0(1'b1), .S1(1'b1), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
+    PDBSDU u_pad_vram_oe_n     (.PAD(pad_vram_oe_n),       .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(vram_oe_n_o),  .S0(1'b1), .S1(1'b1), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
+    PDISDU u_pad_vram_wait     (.PAD(pad_vram_wait),       .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b0), .C(vram_wait_i));
+    for (gi = 0; gi < (EXT_VRAM_DATA_W / 8); gi = gi + 1) begin : gen_pad_vram_be
+        PDBSDU u_pad_vram_be (
+            .PAD (pad_vram_be[gi]),
+            .OE  (1'b1),
+            .PU  (1'b0),
+            .PD  (1'b0),
+            .A   (vram_be_o[gi]),
+            .S0  (1'b1),
+            .S1  (1'b1),
+            .S2  (1'b0),
+            .IE  (1'b0),
+            .ST  (1'b0),
+            .C   ()
+        );
+    end
 
-    for (gi = 0; gi < 16; gi = gi + 1) begin : gen_pad_vram_dq
-        ICS55_IO_BI_8MA u_pad_vram_dq (
+    for (gi = 0; gi < EXT_VRAM_DATA_W; gi = gi + 1) begin : gen_pad_vram_dq
+        PDBSDU u_pad_vram_dq (
             .PAD (pad_vram_dq[gi]),
-            .A   (vram_dq_o[gi]),
             .OE  (vram_dq_oe_o),
-            .Y   (vram_dq_i[gi])
+            .PU  (1'b0),
+            .PD  (1'b1),
+            .A   (vram_dq_o[gi]),
+            .S0  (1'b1),
+            .S1  (1'b1),
+            .S2  (1'b0),
+            .IE  (1'b1),
+            .ST  (1'b0),
+            .C   (vram_dq_i[gi])
         );
     end
 
-    ICS55_IO_CLK_12MA u_pad_dpi_pclk (
-        .CK  (clk_pix_int),
-        .INV (dpi_pclk_inv_o),
-        .PAD (pad_dpi_pclk)
-    );
-    ICS55_IO_OUT_12MA u_pad_dpi_de       (.A(dpi_de_o),              .PAD(pad_dpi_de));
-    ICS55_IO_OUT_12MA u_pad_dpi_hsync    (.A(dpi_hsync_o),           .PAD(pad_dpi_hsync));
-    ICS55_IO_OUT_12MA u_pad_dpi_vsync    (.A(dpi_vsync_o),           .PAD(pad_dpi_vsync));
+    wire dpi_pclk_drv = dpi_pclk_inv_o ? ~clk_pix_int : clk_pix_int;
+    PDBSDU u_pad_dpi_pclk      (.PAD(pad_dpi_pclk),        .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(dpi_pclk_drv), .S0(1'b1), .S1(1'b1), .S2(1'b1), .IE(1'b0), .ST(1'b0), .C());
+    PDBSDU u_pad_dpi_de        (.PAD(pad_dpi_de),          .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(dpi_de_o),     .S0(1'b1), .S1(1'b1), .S2(1'b1), .IE(1'b0), .ST(1'b0), .C());
+    PDBSDU u_pad_dpi_hsync     (.PAD(pad_dpi_hsync),       .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(dpi_hsync_o),  .S0(1'b1), .S1(1'b1), .S2(1'b1), .IE(1'b0), .ST(1'b0), .C());
+    PDBSDU u_pad_dpi_vsync     (.PAD(pad_dpi_vsync),       .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(dpi_vsync_o),  .S0(1'b1), .S1(1'b1), .S2(1'b1), .IE(1'b0), .ST(1'b0), .C());
 
     for (gi = 0; gi < 24; gi = gi + 1) begin : gen_pad_dpi_d
-        ICS55_IO_ODDR_12MA u_pad_dpi_d (
-            .CK     (clk_pix_int),
-            .DDR_EN (dpi_ddr_mode_o),
-            .D_HI   (dpi_data_hi_o[gi]),
-            .D_LO   (dpi_data_lo_o[gi]),
-            .PAD    (pad_dpi_d[gi])
+        wire dpi_d_mux = dpi_ddr_mode_o
+                         ? (clk_pix_int ? dpi_data_hi_o[gi] : dpi_data_lo_o[gi])
+                         : dpi_data_hi_o[gi];
+        PDBSDU u_pad_dpi_d (
+            .PAD (pad_dpi_d[gi]),
+            .OE  (1'b1),
+            .PU  (1'b0),
+            .PD  (1'b0),
+            .A   (dpi_d_mux),
+            .S0  (1'b1),
+            .S1  (1'b1),
+            .S2  (1'b1),
+            .IE  (1'b0),
+            .ST  (1'b0),
+            .C   ()
         );
     end
 
-    // 5V-tolerant Open-Drain DDC I2C + HPD pads (oe=1 pulls pad low)
-    ICS55_IO_OD_5VT  u_pad_ddc_scl       (.PAD(pad_ddc_scl), .OE_N(~i2c_scl_oe_o), .Y(i2c_scl_i));
-    ICS55_IO_OD_5VT  u_pad_ddc_sda       (.PAD(pad_ddc_sda), .OE_N(~i2c_sda_oe_o), .Y(i2c_sda_i));
-    ICS55_IO_IN_5VT  u_pad_hpd           (.PAD(pad_hpd),     .Y(hpd_i));
+    // Open-drain DDC I2C (external 3.3V<->5V level shifter e.g. TXS0102/PCA9306 on board) + HPD
+    PDBSDU u_pad_ddc_scl       (.PAD(pad_ddc_scl),         .OE(i2c_scl_oe_o), .PU(1'b1), .PD(1'b0), .A(1'b0), .S0(1'b1), .S1(1'b0), .S2(1'b0), .IE(1'b1), .ST(1'b1), .C(i2c_scl_i));
+    PDBSDU u_pad_ddc_sda       (.PAD(pad_ddc_sda),         .OE(i2c_sda_oe_o), .PU(1'b1), .PD(1'b0), .A(1'b0), .S0(1'b1), .S1(1'b0), .S2(1'b0), .IE(1'b1), .ST(1'b1), .C(i2c_sda_i));
+    PDISDU u_pad_hpd           (.PAD(pad_hpd),             .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b1), .C(hpd_i));
 
-    ICS55_IO_OUT_4MA u_pad_spi_cs_n      (.A(spi_cs_n_o),            .PAD(pad_spi_cs_n));
-    ICS55_IO_OUT_4MA u_pad_spi_sck       (.A(spi_sck_o),             .PAD(pad_spi_sck));
-    ICS55_IO_OUT_4MA u_pad_spi_mosi      (.A(spi_mosi_o),            .PAD(pad_spi_mosi));
-    ICS55_IO_IN_33   u_pad_spi_miso      (.PAD(pad_spi_miso),        .Y(spi_miso_i));
+    PDBSDU u_pad_spi_cs_n      (.PAD(pad_spi_cs_n),        .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(spi_cs_n_o),   .S0(1'b1), .S1(1'b0), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
+    PDBSDU u_pad_spi_sck       (.PAD(pad_spi_sck),         .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(spi_sck_o),    .S0(1'b1), .S1(1'b0), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
+    PDBSDU u_pad_spi_mosi      (.PAD(pad_spi_mosi),        .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(spi_mosi_o),   .S0(1'b1), .S1(1'b0), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
+    PDISDU u_pad_spi_miso      (.PAD(pad_spi_miso),        .PU(1'b1), .PD(1'b0), .IE(1'b1), .ST(1'b0), .C(spi_miso_i));
 
-    ICS55_IO_IN_SMT  u_pad_jtag_tck      (.PAD(pad_jtag_tck),        .Y(jtag_tck_i));
-    ICS55_IO_IN_SMT  u_pad_jtag_trst_n   (.PAD(pad_jtag_trst_n),     .Y(jtag_trst_n_i));
-    ICS55_IO_IN_33   u_pad_jtag_tms      (.PAD(pad_jtag_tms),        .Y(jtag_tms_i));
-    ICS55_IO_IN_33   u_pad_jtag_tdi      (.PAD(pad_jtag_tdi),        .Y(jtag_tdi_i));
-    ICS55_IO_TRI_4MA u_pad_jtag_tdo      (.A(jtag_tdo_o), .OE(jtag_tdo_oe_o), .PAD(pad_jtag_tdo));
+    PDISDU u_pad_jtag_tck      (.PAD(pad_jtag_tck),        .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b1), .C(jtag_tck_i));
+    PDISDU u_pad_jtag_trst_n   (.PAD(pad_jtag_trst_n),     .PU(1'b1), .PD(1'b0), .IE(1'b1), .ST(1'b1), .C(jtag_trst_n_i));
+    PDISDU u_pad_jtag_tms      (.PAD(pad_jtag_tms),        .PU(1'b1), .PD(1'b0), .IE(1'b1), .ST(1'b0), .C(jtag_tms_i));
+    PDISDU u_pad_jtag_tdi      (.PAD(pad_jtag_tdi),        .PU(1'b1), .PD(1'b0), .IE(1'b1), .ST(1'b0), .C(jtag_tdi_i));
+    PDBSDU u_pad_jtag_tdo      (.PAD(pad_jtag_tdo),        .OE(jtag_tdo_oe_o), .PU(1'b0), .PD(1'b0), .A(jtag_tdo_o), .S0(1'b1), .S1(1'b0), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
 
-    ICS55_IO_IN_33   u_pad_dft_scan_mode (.PAD(pad_dft_scan_mode),   .Y(dft_scan_mode_i));
-    ICS55_IO_IN_33   u_pad_dft_scan_en   (.PAD(pad_dft_scan_en),     .Y(dft_scan_en_i));
-    ICS55_IO_IN_33   u_pad_dft_mbist     (.PAD(pad_dft_mbist_start), .Y(dft_mbist_start_i));
+    PDISDU u_pad_dft_scan_mode (.PAD(pad_dft_scan_mode),   .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b0), .C(dft_scan_mode_i));
+    PDISDU u_pad_dft_scan_en   (.PAD(pad_dft_scan_en),     .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b0), .C(dft_scan_en_i));
+    PDISDU u_pad_dft_mbist     (.PAD(pad_dft_mbist_start), .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b0), .C(dft_mbist_start_i));
     for (gi = 0; gi < 4; gi = gi + 1) begin : gen_pad_strap
-        ICS55_IO_IN_33 u_pad_strap       (.PAD(pad_strap[gi]),       .Y(strap_i[gi]));
+        PDISDU u_pad_strap     (.PAD(pad_strap[gi]),       .PU(1'b0), .PD(1'b1), .IE(1'b1), .ST(1'b0), .C(strap_i[gi]));
     end
-    ICS55_IO_OUT_4MA u_pad_stat_done     (.A(stat_done_o),           .PAD(pad_stat_done));
-    ICS55_IO_OUT_4MA u_pad_stat_pass     (.A(stat_pass_o),           .PAD(pad_stat_pass));
+    PDBSDU u_pad_stat_done     (.PAD(pad_stat_done),       .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(stat_done_o),  .S0(1'b1), .S1(1'b0), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
+    PDBSDU u_pad_stat_pass     (.PAD(pad_stat_pass),       .OE(1'b1), .PU(1'b0), .PD(1'b0), .A(stat_pass_o),  .S0(1'b1), .S1(1'b0), .S2(1'b0), .IE(1'b0), .ST(1'b0), .C());
 `else
     // ---- Behavioral Pad Ring Model (Simulation & Lint) ----
     assign refclk_i          = pad_refclk;
@@ -300,7 +339,7 @@ module nicodc_padring #(
     assign pad_vram_oe_n     = vram_oe_n_o;
     assign vram_wait_i       = pad_vram_wait;
     assign pad_vram_be       = vram_be_o;
-    assign pad_vram_dq       = vram_dq_oe_o ? vram_dq_o : 16'bz;
+    assign pad_vram_dq       = vram_dq_oe_o ? vram_dq_o : {EXT_VRAM_DATA_W{1'bz}};
     assign vram_dq_i         = pad_vram_dq;
 
     assign pad_dpi_pclk      = dpi_pclk_inv_o ? ~clk_pix_int : clk_pix_int;
@@ -360,7 +399,7 @@ module nicodc_padring #(
     assign pad_vram_oe_n     = vram_oe_n_o;
     assign vram_wait_i       = pad_vram_wait;
     assign pad_vram_be       = vram_be_o;
-    assign pad_vram_dq       = vram_dq_oe_o ? vram_dq_o : 16'bz;
+    assign pad_vram_dq       = vram_dq_oe_o ? vram_dq_o : {EXT_VRAM_DATA_W{1'bz}};
     assign vram_dq_i         = pad_vram_dq;
 
     assign pad_dpi_pclk      = dpi_pclk_inv_o ? ~clk_pix_int : clk_pix_int;
@@ -421,12 +460,27 @@ module nicodc_padring #(
     logic        un_pcie_msi_req, un_pcie_flr_done;
     logic [2:0]  un_pcie_msi_vec;
 
+    // Unused external GPU wires (inactive in standalone DC padring)
+    logic        un_gpu_csr_awv, un_gpu_csr_wv, un_gpu_csr_br, un_gpu_csr_arv, un_gpu_csr_rr;
+    logic [12:0] un_gpu_csr_awa, un_gpu_csr_ara;
+    logic [31:0] un_gpu_csr_wd;
+    logic [3:0]  un_gpu_csr_ws;
+    logic        un_gpu_axi_arr, un_gpu_axi_rv, un_gpu_axi_rl, un_gpu_axi_awr, un_gpu_axi_wr, un_gpu_axi_bv;
+    logic [3:0]  un_gpu_axi_rid, un_gpu_axi_bid;
+    logic [63:0] un_gpu_axi_rd;
+    logic [1:0]  un_gpu_axi_rr, un_gpu_axi_br;
+    logic        un_clk_gpu, un_rst_gpu_n, un_dft_sm, un_dft_se, un_dft_icg, un_mbist_en;
+    logic [2:0]  un_dft_ema;
+
     nicodc_standalone_top #(
         .PROFILE_ID       (PROFILE_ID),
         .HOST_IF_MODE     (1'b0),
         .HAS_WRITEBACK    (HAS_WRITEBACK),
-        .EXT_VRAM_DATA_W  (16),
+        .EXT_VRAM_DATA_W  (EXT_VRAM_DATA_W),
         .VRAM_READ_LAT    (VRAM_READ_LAT),
+        .HAS_SG_DMA       (HAS_SG_DMA),
+        .HAS_EXT_GPU      (1'b0),
+        .CDC_USE_REGFILE  (CDC_USE_REGFILE),
         .PLL_LOCK_CYCLES  (PLL_LOCK_CYCLES),
         .SIM_USE_EXT_VCO  (1'b0),
         .SPI_CLK_DIV      (SPI_CLK_DIV),
@@ -536,6 +590,33 @@ module nicodc_padring #(
         .pcie_msi_req        (un_pcie_msi_req),
         .pcie_msi_vec        (un_pcie_msi_vec),
         .pcie_flr_done       (un_pcie_flr_done),
+        .m_axil_ext_gpu_awvalid (un_gpu_csr_awv),
+        .m_axil_ext_gpu_awaddr  (un_gpu_csr_awa),
+        .m_axil_ext_gpu_wvalid  (un_gpu_csr_wv),
+        .m_axil_ext_gpu_wdata   (un_gpu_csr_wd),
+        .m_axil_ext_gpu_wstrb   (un_gpu_csr_ws),
+        .m_axil_ext_gpu_bready  (un_gpu_csr_br),
+        .m_axil_ext_gpu_arvalid (un_gpu_csr_arv),
+        .m_axil_ext_gpu_araddr  (un_gpu_csr_ara),
+        .m_axil_ext_gpu_rready  (un_gpu_csr_rr),
+        .s_axi_ext_gpu_arready  (un_gpu_axi_arr),
+        .s_axi_ext_gpu_rvalid   (un_gpu_axi_rv),
+        .s_axi_ext_gpu_rid      (un_gpu_axi_rid),
+        .s_axi_ext_gpu_rdata    (un_gpu_axi_rd),
+        .s_axi_ext_gpu_rresp    (un_gpu_axi_rr),
+        .s_axi_ext_gpu_rlast    (un_gpu_axi_rl),
+        .s_axi_ext_gpu_awready  (un_gpu_axi_awr),
+        .s_axi_ext_gpu_wready   (un_gpu_axi_wr),
+        .s_axi_ext_gpu_bvalid   (un_gpu_axi_bv),
+        .s_axi_ext_gpu_bid      (un_gpu_axi_bid),
+        .s_axi_ext_gpu_bresp    (un_gpu_axi_br),
+        .clk_gpu_o              (un_clk_gpu),
+        .rst_gpu_n_o            (un_rst_gpu_n),
+        .dft_scan_mode_o        (un_dft_sm),
+        .dft_scan_en_o          (un_dft_se),
+        .dft_icg_test_en_o      (un_dft_icg),
+        .mbist_en_o             (un_mbist_en),
+        .dft_ema_o              (un_dft_ema),
         .clk_core_o          (clk_core_int),
         .clk_pix_o           (clk_pix_int),
         .rst_sys_n_o         (rst_sys_n_int),
@@ -547,7 +628,7 @@ module nicodc_padring #(
         .irq_o               (irq_int)
     );
 
-    // Absorb internal telemetry & unused inactive PCIe wires cleanly for -Wall lint
+    // Absorb internal telemetry & unused inactive PCIe / ext-GPU wires cleanly for -Wall lint
     logic unused_padring_sigs;
     assign unused_padring_sigs = &{
         1'b0,
@@ -559,7 +640,12 @@ module nicodc_padring #(
         un_mst_arv, un_mst_arid, un_mst_ara, un_mst_arl, un_mst_ars, un_mst_arb, un_mst_arqos,
         un_mst_rr, un_mst_awv, un_mst_awid, un_mst_awa, un_mst_awl, un_mst_aws, un_mst_awb,
         un_mst_wv, un_mst_wd, un_mst_ws, un_mst_wl, un_mst_br,
-        un_pcie_irq, un_pcie_msi_req, un_pcie_msi_vec, un_pcie_flr_done
+        un_pcie_irq, un_pcie_msi_req, un_pcie_msi_vec, un_pcie_flr_done,
+        un_gpu_csr_awv, un_gpu_csr_awa, un_gpu_csr_wv, un_gpu_csr_wd, un_gpu_csr_ws, un_gpu_csr_br,
+        un_gpu_csr_arv, un_gpu_csr_ara, un_gpu_csr_rr,
+        un_gpu_axi_arr, un_gpu_axi_rv, un_gpu_axi_rid, un_gpu_axi_rd, un_gpu_axi_rr, un_gpu_axi_rl,
+        un_gpu_axi_awr, un_gpu_axi_wr, un_gpu_axi_bv, un_gpu_axi_bid, un_gpu_axi_br,
+        un_clk_gpu, un_rst_gpu_n, un_dft_sm, un_dft_se, un_dft_icg, un_mbist_en, un_dft_ema
     };
 
 endmodule

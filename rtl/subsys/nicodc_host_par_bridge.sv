@@ -32,7 +32,7 @@
 //   OP_SYS_POLL (4'h4):
 //     TX(H->C): [0]={4'h4, 12'h000}
 //     RX(C->H):
-//       * None pending: [0]={4'h0, 11'd0, irq_in}
+//       * None pending: [0]={4'h0, 10'd0, ext_irq_i, irq_in}
 //       * SYS_RD_REQ  : [0]={4'h1, arid[3:0], arlen[7:0]}, [1]=addr[15:0], [2]=addr[31:16], [3]=addr[47:32]
 //       * SYS_WR_REQ  : [0]={4'h2, awid[3:0], awlen[7:0]}, [1]=addr[15:0], [2]=addr[31:16], [3]=addr[47:32],
 //                       followed by (awlen+1)*5 half-words: wdata[15:0],[31:16],[47:32],[63:48],{8'h00,wstrb[7:0]}
@@ -41,7 +41,8 @@
 //               followed by (rlen+1)*4 half-words (64-bit little-endian per beat)
 
 module nicodc_host_par_bridge #(
-    parameter int CDC_FIFO_DEPTH = 32
+    parameter int CDC_FIFO_DEPTH  = 32,
+    parameter bit CDC_USE_REGFILE = 1'b0  // 1 = DFF CDC FIFOs (ICS55 1RW-only SRAM compatibility)
 ) (
     // ---- Internal Subsystem Clock & Reset ----
     input  logic        clk,
@@ -64,8 +65,9 @@ module nicodc_host_par_bridge #(
     output logic        hb_oe,
     output logic        hb_irq_n,
 
-    // ---- Chip Interrupt Input (clk domain) ----
+    // ---- Chip Interrupt Inputs (clk domain) ----
     input  logic        irq_in,
+    input  logic        ext_irq_i = 1'b0, // Optional external GPU (nicogpu) IRQ aggregation
 
     // ---- 32-bit AXI4-Lite CSR Master (Host -> Chip CSR, clk domain) ----
     output logic        m_axil_csr_awvalid,
@@ -191,7 +193,8 @@ module nicodc_host_par_bridge #(
     nicodc_prim_fifo_async #(
         .DEPTH         (CDC_FIFO_DEPTH),
         .DATA_W        (32),
-        .FPGA_RAMSTYLE ("MLAB")
+        .FPGA_RAMSTYLE ("MLAB"),
+        .USE_REGFILE   (CDC_USE_REGFILE)
     ) u_rx_fifo (
         .wr_clk        (hb_clk),
         .wr_rst_n      (hb_rst_n),
@@ -212,7 +215,8 @@ module nicodc_host_par_bridge #(
     nicodc_prim_fifo_async #(
         .DEPTH         (CDC_FIFO_DEPTH),
         .DATA_W        (32),
-        .FPGA_RAMSTYLE ("MLAB")
+        .FPGA_RAMSTYLE ("MLAB"),
+        .USE_REGFILE   (CDC_USE_REGFILE)
     ) u_tx_fifo (
         .wr_clk        (clk),
         .wr_rst_n      (rst_n),
@@ -232,7 +236,7 @@ module nicodc_host_par_bridge #(
 
     // Interrupt synchronizer (clk -> hb_clk)
     logic sys_rd_outstanding;
-    wire  irq_combined_clk = irq_in || (s_axi_sys_arvalid && !sys_rd_outstanding) || s_axi_sys_awvalid;
+    wire  irq_combined_clk = irq_in || ext_irq_i || (s_axi_sys_arvalid && !sys_rd_outstanding) || s_axi_sys_awvalid;
     logic irq_combined_hb;
 
     nicodc_prim_sync #(
@@ -395,7 +399,7 @@ module nicodc_host_par_bridge #(
             ST_SYS_POLL_HDR: begin
                 tx_wr_en = !tx_wr_full;
                 if (sys_poll_type_q == 4'h0) begin
-                    tx_wr_data = {1'b1, 4'h0, 11'd0, irq_in};
+                    tx_wr_data = {1'b1, 4'h0, 10'd0, ext_irq_i, irq_in};
                 end else begin
                     case (hw_idx_q[1:0])
                         2'd0: tx_wr_data = {1'b0, sys_poll_type_q,

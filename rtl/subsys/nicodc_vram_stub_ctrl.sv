@@ -193,10 +193,10 @@ module nicodc_vram_stub_ctrl #(
                 mem_dq_oe = 1'b1;
                 if (EXT_DATA_W == 16) begin
                     case (sub_idx_q)
-                        2'd0: begin mem_dq_out = wr_buf_data_q[15:0];  mem_be = wr_buf_strb_q[1:0]; end
-                        2'd1: begin mem_dq_out = wr_buf_data_q[31:16]; mem_be = wr_buf_strb_q[3:2]; end
-                        2'd2: begin mem_dq_out = wr_buf_data_q[47:32]; mem_be = wr_buf_strb_q[5:4]; end
-                        default: begin mem_dq_out = wr_buf_data_q[63:48]; mem_be = wr_buf_strb_q[7:6]; end
+                        2'd0:    begin mem_dq_out = EXT_DATA_W'(wr_buf_data_q[15:0]);  mem_be = BE_W'(wr_buf_strb_q[1:0]); end
+                        2'd1:    begin mem_dq_out = EXT_DATA_W'(wr_buf_data_q[31:16]); mem_be = BE_W'(wr_buf_strb_q[3:2]); end
+                        2'd2:    begin mem_dq_out = EXT_DATA_W'(wr_buf_data_q[47:32]); mem_be = BE_W'(wr_buf_strb_q[5:4]); end
+                        default: begin mem_dq_out = EXT_DATA_W'(wr_buf_data_q[63:48]); mem_be = BE_W'(wr_buf_strb_q[7:6]); end
                     endcase
                 end else begin
                     if (sub_idx_q[0] == 1'b0) begin
@@ -294,10 +294,10 @@ module nicodc_vram_stub_ctrl #(
                         next_rd_word = rd_shift_q;
                         if (EXT_DATA_W == 16) begin
                             case (sub_idx_q)
-                                2'd0: next_rd_word[15:0]  = mem_dq_in;
-                                2'd1: next_rd_word[31:16] = mem_dq_in;
-                                2'd2: next_rd_word[47:32] = mem_dq_in;
-                                default: next_rd_word[63:48] = mem_dq_in;
+                                2'd0:    next_rd_word[15:0]  = mem_dq_in[15:0];
+                                2'd1:    next_rd_word[31:16] = mem_dq_in[15:0];
+                                2'd2:    next_rd_word[47:32] = mem_dq_in[15:0];
+                                default: next_rd_word[63:48] = mem_dq_in[15:0];
                             endcase
                         end else begin
                             if (sub_idx_q[0] == 1'b0) next_rd_word[EXT_DATA_W-1:0]  = mem_dq_in;

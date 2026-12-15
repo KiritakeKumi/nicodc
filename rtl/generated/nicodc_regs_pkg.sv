@@ -1544,6 +1544,8 @@ package nicodc_regs_pkg;
   localparam logic [31:0] NICODC_CRU_RST_CTRL_SG_DMA_RST_MASK          = 32'h00000004;
   localparam int unsigned NICODC_CRU_RST_CTRL_VRAM_CTRL_RST_SHIFT      = 3;
   localparam logic [31:0] NICODC_CRU_RST_CTRL_VRAM_CTRL_RST_MASK       = 32'h00000008;
+  localparam int unsigned NICODC_CRU_RST_CTRL_GPU_RST_SHIFT            = 4;
+  localparam logic [31:0] NICODC_CRU_RST_CTRL_GPU_RST_MASK             = 32'h00000010;
   localparam logic [31:0] NICODC_CRU_RST_STATUS                = 32'h00002018;
   localparam logic [31:0] NICODC_CRU_RST_STATUS_RESET          = 32'h00000001;
   localparam bit          NICODC_CRU_RST_STATUS_SHADOWED       = 1'b0;
@@ -1555,6 +1557,13 @@ package nicodc_regs_pkg;
   localparam logic [31:0] NICODC_CRU_RST_STATUS_FLR_CAUSE_MASK         = 32'h00000004;
   localparam int unsigned NICODC_CRU_RST_STATUS_WDOG_CAUSE_SHIFT       = 3;
   localparam logic [31:0] NICODC_CRU_RST_STATUS_WDOG_CAUSE_MASK        = 32'h00000008;
+  localparam logic [31:0] NICODC_CRU_GPU_CLK_CTRL              = 32'h0000201C;
+  localparam logic [31:0] NICODC_CRU_GPU_CLK_CTRL_RESET        = 32'h00000001;
+  localparam bit          NICODC_CRU_GPU_CLK_CTRL_SHADOWED     = 1'b0;
+  localparam int unsigned NICODC_CRU_GPU_CLK_CTRL_GPU_CLK_EN_SHIFT     = 0;
+  localparam logic [31:0] NICODC_CRU_GPU_CLK_CTRL_GPU_CLK_EN_MASK      = 32'h00000001;
+  localparam int unsigned NICODC_CRU_GPU_CLK_CTRL_GPU_CLK_DIV2_SHIFT   = 1;
+  localparam logic [31:0] NICODC_CRU_GPU_CLK_CTRL_GPU_CLK_DIV2_MASK    = 32'h00000002;
 
   // Block SG_DMA (base 0x2100, size 0x0100)
   localparam logic [31:0] NICODC_BLOCK_SG_DMA_BASE = 32'h00002100;

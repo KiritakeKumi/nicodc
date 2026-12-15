@@ -675,6 +675,12 @@ module nicodc_subsys_tb_wrap (
         .m_axi_vram_bresp   (dma_v_bresp)
     );
 
+    // Unused optional external GPU master outputs (HAS_EXT_GPU_MST=0 in default subsys TB)
+    logic        un_gpu_arr, un_gpu_rv, un_gpu_rl, un_gpu_awr, un_gpu_wr, un_gpu_bv;
+    logic [3:0]  un_gpu_rid, un_gpu_bid;
+    logic [63:0] un_gpu_rd;
+    logic [1:0]  un_gpu_rr, un_gpu_br;
+
     // ---- 3. Dual-Mode Memory Crossbar ----
     nicodc_chip_xbar u_xbar (
         .clk               (clk),
@@ -772,6 +778,18 @@ module nicodc_subsys_tb_wrap (
         .host_vram_bready  (hv_bready),
         .host_vram_bid     (hv_bid),
         .host_vram_bresp   (hv_bresp),
+
+        .gpu_arready       (un_gpu_arr),
+        .gpu_rvalid        (un_gpu_rv),
+        .gpu_rid           (un_gpu_rid),
+        .gpu_rdata         (un_gpu_rd),
+        .gpu_rresp         (un_gpu_rr),
+        .gpu_rlast         (un_gpu_rl),
+        .gpu_awready       (un_gpu_awr),
+        .gpu_wready        (un_gpu_wr),
+        .gpu_bvalid        (un_gpu_bv),
+        .gpu_bid           (un_gpu_bid),
+        .gpu_bresp         (un_gpu_br),
 
         .m_vram_arvalid    (vram_arvalid),
         .m_vram_arready    (vram_arready),
@@ -1010,4 +1028,10 @@ module nicodc_subsys_tb_wrap (
         .s_axi_sys_bid      (par_sys_bid),
         .s_axi_sys_bresp    (par_sys_bresp)
     );
+
+    wire unused_subsys_gpu = &{
+        1'b0,
+        un_gpu_arr, un_gpu_rv, un_gpu_rid, un_gpu_rd, un_gpu_rr, un_gpu_rl,
+        un_gpu_awr, un_gpu_wr, un_gpu_bv, un_gpu_bid, un_gpu_br
+    };
 endmodule

@@ -141,6 +141,16 @@ module nicodc_standalone_tb_wrap (
     logic        unused_pcie_msi_req, unused_pcie_flr_done;
     logic [2:0]  unused_pcie_msi_vec;
     logic [63:0] unused_vram_tb_rdata;
+    logic        un_gpu_csr_awv, un_gpu_csr_wv, un_gpu_csr_br, un_gpu_csr_arv, un_gpu_csr_rr;
+    logic [12:0] un_gpu_csr_awa, un_gpu_csr_ara;
+    logic [31:0] un_gpu_csr_wd;
+    logic [3:0]  un_gpu_csr_ws;
+    logic        un_gpu_axi_arr, un_gpu_axi_rv, un_gpu_axi_rl, un_gpu_axi_awr, un_gpu_axi_wr, un_gpu_axi_bv;
+    logic [3:0]  un_gpu_axi_rid, un_gpu_axi_bid;
+    logic [63:0] un_gpu_axi_rd;
+    logic [1:0]  un_gpu_axi_rr, un_gpu_axi_br;
+    logic        un_clk_gpu, un_rst_gpu_n, un_dft_sm, un_dft_se, un_dft_icg, un_mbist_en;
+    logic [2:0]  un_dft_ema;
 
     nicodc_standalone_top #(
         .PROFILE_ID       (2'd0),   // FULL standalone display chip
@@ -300,6 +310,34 @@ module nicodc_standalone_tb_wrap (
         .pcie_flr_active     (1'b0),
         .pcie_flr_done       (unused_pcie_flr_done),
 
+        .m_axil_ext_gpu_awvalid (un_gpu_csr_awv),
+        .m_axil_ext_gpu_awaddr  (un_gpu_csr_awa),
+        .m_axil_ext_gpu_wvalid  (un_gpu_csr_wv),
+        .m_axil_ext_gpu_wdata   (un_gpu_csr_wd),
+        .m_axil_ext_gpu_wstrb   (un_gpu_csr_ws),
+        .m_axil_ext_gpu_bready  (un_gpu_csr_br),
+        .m_axil_ext_gpu_arvalid (un_gpu_csr_arv),
+        .m_axil_ext_gpu_araddr  (un_gpu_csr_ara),
+        .m_axil_ext_gpu_rready  (un_gpu_csr_rr),
+        .s_axi_ext_gpu_arready  (un_gpu_axi_arr),
+        .s_axi_ext_gpu_rvalid   (un_gpu_axi_rv),
+        .s_axi_ext_gpu_rid      (un_gpu_axi_rid),
+        .s_axi_ext_gpu_rdata    (un_gpu_axi_rd),
+        .s_axi_ext_gpu_rresp    (un_gpu_axi_rr),
+        .s_axi_ext_gpu_rlast    (un_gpu_axi_rl),
+        .s_axi_ext_gpu_awready  (un_gpu_axi_awr),
+        .s_axi_ext_gpu_wready   (un_gpu_axi_wr),
+        .s_axi_ext_gpu_bvalid   (un_gpu_axi_bv),
+        .s_axi_ext_gpu_bid      (un_gpu_axi_bid),
+        .s_axi_ext_gpu_bresp    (un_gpu_axi_br),
+        .clk_gpu_o              (un_clk_gpu),
+        .rst_gpu_n_o            (un_rst_gpu_n),
+        .dft_scan_mode_o        (un_dft_sm),
+        .dft_scan_en_o          (un_dft_se),
+        .dft_icg_test_en_o      (un_dft_icg),
+        .mbist_en_o             (un_mbist_en),
+        .dft_ema_o              (un_dft_ema),
+
         .clk_core_o          (clk_core_o),
         .clk_pix_o           (clk_pix_o),
         .rst_sys_n_o         (rst_sys_n_o),
@@ -415,7 +453,12 @@ module nicodc_standalone_tb_wrap (
         unused_b4_awr, unused_b4_wr, unused_b4_bv, unused_b4_arr, unused_b4_rv, unused_b4_rl,
         unused_b4_bid, unused_b4_rid, unused_b4_bresp, unused_b4_rresp, unused_b4_rdata,
         unused_pcie_irq_vec, unused_pcie_msi_req, unused_pcie_msi_vec, unused_pcie_flr_done,
-        unused_vram_tb_rdata
+        unused_vram_tb_rdata,
+        un_gpu_csr_awv, un_gpu_csr_awa, un_gpu_csr_wv, un_gpu_csr_wd, un_gpu_csr_ws, un_gpu_csr_br,
+        un_gpu_csr_arv, un_gpu_csr_ara, un_gpu_csr_rr,
+        un_gpu_axi_arr, un_gpu_axi_rv, un_gpu_axi_rid, un_gpu_axi_rd, un_gpu_axi_rr, un_gpu_axi_rl,
+        un_gpu_axi_awr, un_gpu_axi_wr, un_gpu_axi_bv, un_gpu_axi_bid, un_gpu_axi_br,
+        un_clk_gpu, un_rst_gpu_n, un_dft_sm, un_dft_se, un_dft_icg, un_mbist_en, un_dft_ema
     };
 
 endmodule

@@ -1258,6 +1258,7 @@ blocks:
           - {name: DISP_OUT_RST, msb: 1, lsb: 1, access: RW, description: "1 = assert reset to disp_bridge and DPI output."}
           - {name: SG_DMA_RST, msb: 2, lsb: 2, access: RW, description: "1 = assert reset to SG DMA engine."}
           - {name: VRAM_CTRL_RST, msb: 3, lsb: 3, access: RW, description: "1 = assert reset to local VRAM controller."}
+          - {name: GPU_RST, msb: 4, lsb: 4, access: RW, description: "1 = assert independent reset to external GPU (nicogpu), isolated from display scanout."}
 
       - name: RST_STATUS
         offset: 0x18
@@ -1270,6 +1271,16 @@ blocks:
           - {name: EXT_RST_CAUSE, msb: 1, lsb: 1, access: RO, description: "1 = external PERST#/RST_N occurred."}
           - {name: FLR_CAUSE, msb: 2, lsb: 2, access: RO, description: "1 = host FLR reset occurred."}
           - {name: WDOG_CAUSE, msb: 3, lsb: 3, access: RO, description: "1 = watchdog reset occurred."}
+
+      - name: GPU_CLK_CTRL
+        offset: 0x1C
+        access: RW
+        reset: 0x00000001
+        shadowed: false
+        description: Optional external GPU (nicogpu) clock gate and safe /2 fallback divider control.
+        fields:
+          - {name: GPU_CLK_EN, msb: 0, lsb: 0, access: RW, description: "1 = enable external GPU clock via glitch-free ICG (default 1)."}
+          - {name: GPU_CLK_DIV2, msb: 1, lsb: 1, access: RW, description: "0 = clk_gpu runs at clk_core, 1 = clk_gpu runs at clk_core / 2 via glitch-free mux."}
 
   - name: SG_DMA
     base: 0x2100

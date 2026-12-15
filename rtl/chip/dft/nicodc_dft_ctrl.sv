@@ -14,7 +14,8 @@
 
 module nicodc_dft_ctrl #(
     parameter int unsigned NUM_SRAM_BANKS   = 8,
-    parameter int unsigned MBIST_ADDR_DEPTH = 32   // Steps per March-C element
+    parameter int unsigned MBIST_ADDR_DEPTH = 32,  // Steps per March-C element
+    parameter int unsigned MBIST_ADDR_W     = (MBIST_ADDR_DEPTH <= 256) ? 8 : $clog2(MBIST_ADDR_DEPTH)
 ) (
     input  logic                       clk,
     input  logic                       rst_n,
@@ -39,7 +40,7 @@ module nicodc_dft_ctrl #(
     output logic [NUM_SRAM_BANKS-1:0]  mbist_bank_en_o,
     output logic [2:0]                 dft_ema_o,
     output logic [2:0]                 mbist_phase_o,
-    output logic [7:0]                 mbist_addr_o,
+    output logic [MBIST_ADDR_W-1:0]    mbist_addr_o,
     output logic [1:0]                 mbist_pattern_o,
 
     // ---- Telemetry to CHIP_SYS.DFT_STATUS ----
@@ -97,13 +98,15 @@ module nicodc_dft_ctrl #(
         MBIST_DONE     = 3'd7
     } mbist_state_t;
 
-    localparam logic [7:0] MAX_ADDR = 8'(MBIST_ADDR_DEPTH - 1);
+    localparam logic [MBIST_ADDR_W-1:0] MAX_ADDR = MBIST_ADDR_W'(MBIST_ADDR_DEPTH - 1);
+    localparam logic [MBIST_ADDR_W-1:0] ADDR_ZERO = {MBIST_ADDR_W{1'b0}};
+    localparam logic [MBIST_ADDR_W-1:0] ADDR_ONE  = {{(MBIST_ADDR_W-1){1'b0}}, 1'b1};
 
-    mbist_state_t mbist_st;
-    logic [7:0]   addr_q;
-    logic         fail_latched_q;
-    logic         int_done_q;
-    logic         int_pass_q;
+    mbist_state_t           mbist_st;
+    logic [MBIST_ADDR_W-1:0] addr_q;
+    logic                   fail_latched_q;
+    logic                   int_done_q;
+    logic                   int_pass_q;
 
     wire any_bank_fail = |sram_mbist_fail_i;
 
@@ -111,7 +114,7 @@ module nicodc_dft_ctrl #(
         if (!rst_n) begin
             mbist_start_d  <= 1'b0;
             mbist_st       <= MBIST_IDLE;
-            addr_q         <= 8'd0;
+            addr_q         <= ADDR_ZERO;
             fail_latched_q <= 1'b0;
             int_done_q     <= 1'b0;
             int_pass_q     <= 1'b0;
@@ -120,7 +123,7 @@ module nicodc_dft_ctrl #(
 
             if (dft_scan_mode || ext_mbist_bypass) begin
                 mbist_st       <= MBIST_IDLE;
-                addr_q         <= 8'd0;
+                addr_q         <= ADDR_ZERO;
                 fail_latched_q <= 1'b0;
                 int_done_q     <= 1'b0;
                 int_pass_q     <= 1'b0;
@@ -129,7 +132,7 @@ module nicodc_dft_ctrl #(
                     MBIST_IDLE: begin
                         if (mbist_start_rise) begin
                             mbist_st       <= MBIST_M0_W0_UP;
-                            addr_q         <= 8'd0;
+                            addr_q         <= ADDR_ZERO;
                             fail_latched_q <= 1'b0;
                             int_done_q     <= 1'b0;
                             int_pass_q     <= 1'b0;
@@ -138,20 +141,20 @@ module nicodc_dft_ctrl #(
 
                     MBIST_M0_W0_UP: begin
                         if (addr_q == MAX_ADDR) begin
-                            addr_q   <= 8'd0;
+                            addr_q   <= ADDR_ZERO;
                             mbist_st <= MBIST_M1_R0W1;
                         end else begin
-                            addr_q <= addr_q + 8'd1;
+                            addr_q <= addr_q + ADDR_ONE;
                         end
                     end
 
                     MBIST_M1_R0W1: begin
                         if (any_bank_fail) fail_latched_q <= 1'b1;
                         if (addr_q == MAX_ADDR) begin
-                            addr_q   <= 8'd0;
+                            addr_q   <= ADDR_ZERO;
                             mbist_st <= MBIST_M2_R1W0;
                         end else begin
-                            addr_q <= addr_q + 8'd1;
+                            addr_q <= addr_q + ADDR_ONE;
                         end
                     end
 
@@ -161,39 +164,39 @@ module nicodc_dft_ctrl #(
                             addr_q   <= MAX_ADDR;
                             mbist_st <= MBIST_M3_R0W1;
                         end else begin
-                            addr_q <= addr_q + 8'd1;
+                            addr_q <= addr_q + ADDR_ONE;
                         end
                     end
 
                     MBIST_M3_R0W1: begin
                         if (any_bank_fail) fail_latched_q <= 1'b1;
-                        if (addr_q == 8'd0) begin
+                        if (addr_q == ADDR_ZERO) begin
                             addr_q   <= MAX_ADDR;
                             mbist_st <= MBIST_M4_R1W0;
                         end else begin
-                            addr_q <= addr_q - 8'd1;
+                            addr_q <= addr_q - ADDR_ONE;
                         end
                     end
 
                     MBIST_M4_R1W0: begin
                         if (any_bank_fail) fail_latched_q <= 1'b1;
-                        if (addr_q == 8'd0) begin
+                        if (addr_q == ADDR_ZERO) begin
                             addr_q   <= MAX_ADDR;
                             mbist_st <= MBIST_M5_R0_DN;
                         end else begin
-                            addr_q <= addr_q - 8'd1;
+                            addr_q <= addr_q - ADDR_ONE;
                         end
                     end
 
                     MBIST_M5_R0_DN: begin
                         automatic logic next_fail = fail_latched_q | any_bank_fail;
                         fail_latched_q <= next_fail;
-                        if (addr_q == 8'd0) begin
+                        if (addr_q == ADDR_ZERO) begin
                             int_done_q <= 1'b1;
                             int_pass_q <= ~next_fail;
                             mbist_st   <= MBIST_DONE;
                         end else begin
-                            addr_q <= addr_q - 8'd1;
+                            addr_q <= addr_q - ADDR_ONE;
                         end
                     end
 
@@ -201,7 +204,7 @@ module nicodc_dft_ctrl #(
                         // Hold done/pass status until a new rising edge restarts MBIST
                         if (mbist_start_rise) begin
                             mbist_st       <= MBIST_M0_W0_UP;
-                            addr_q         <= 8'd0;
+                            addr_q         <= ADDR_ZERO;
                             fail_latched_q <= 1'b0;
                             int_done_q     <= 1'b0;
                             int_pass_q     <= 1'b0;

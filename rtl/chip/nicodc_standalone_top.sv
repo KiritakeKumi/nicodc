@@ -39,6 +39,11 @@ module nicodc_standalone_top #(
     parameter int          DISP_FIFO_DEPTH  = (PROFILE_ID == 2'd1) ? 512 : 1024,
     parameter int          EXT_VRAM_DATA_W  = 16,     // 16 (~23 pins) or 32 (~41 pins)
     parameter int          VRAM_READ_LAT    = 2,
+    parameter bit          HAS_SG_DMA       = 1'b1,   // 0 = prune SG DMA (keep 0x2120 MEM_ROUTE_CFG stub)
+    parameter bit          HAS_EXT_GPU      = 1'b0,   // 1 = enable nicoGPU CSR (0x8000..0x9FFF), AXI, IRQ, clk/rst
+    parameter int          EXT_GPU_ADDR_W   = 32,     // 32 or 48
+    parameter int          EXT_GPU_ID_W     = 4,
+    parameter bit          CDC_USE_REGFILE  = 1'b0,   // 1 = DFF CDC FIFOs in Host Bridge (1RW-only SRAM mode)
     parameter int unsigned PLL_LOCK_CYCLES  = 16,
     parameter bit          SIM_USE_EXT_VCO  = 1'b0,
     parameter int unsigned SPI_CLK_DIV      = 2,
@@ -218,6 +223,68 @@ module nicodc_standalone_top #(
     input  logic                       pcie_flr_active     = 1'b0,
     output logic                       pcie_flr_done,
 
+    // ---- Optional External GPU (nicoGPU) Integration Ports (active when HAS_EXT_GPU==1) ----
+    // 32-bit AXI4-Lite CSR Master: maps chip CSR 0x8000..0x9FFF -> [12:0] (8 KiB GPU BAR0)
+    output logic                       m_axil_ext_gpu_awvalid,
+    input  logic                       m_axil_ext_gpu_awready = 1'b0,
+    output logic [12:0]                m_axil_ext_gpu_awaddr,
+    output logic                       m_axil_ext_gpu_wvalid,
+    input  logic                       m_axil_ext_gpu_wready  = 1'b0,
+    output logic [31:0]                m_axil_ext_gpu_wdata,
+    output logic [3:0]                 m_axil_ext_gpu_wstrb,
+    input  logic                       m_axil_ext_gpu_bvalid  = 1'b0,
+    output logic                       m_axil_ext_gpu_bready,
+    input  logic [1:0]                 m_axil_ext_gpu_bresp   = 2'b00,
+    output logic                       m_axil_ext_gpu_arvalid,
+    input  logic                       m_axil_ext_gpu_arready = 1'b0,
+    output logic [12:0]                m_axil_ext_gpu_araddr,
+    input  logic                       m_axil_ext_gpu_rvalid  = 1'b0,
+    output logic                       m_axil_ext_gpu_rready,
+    input  logic [31:0]                m_axil_ext_gpu_rdata   = 32'd0,
+    input  logic [1:0]                 m_axil_ext_gpu_rresp   = 2'b00,
+
+    // 64-bit AXI4 Shared VRAM Slave (routed to nicodc_chip_xbar external GPU slot)
+    input  logic                       s_axi_ext_gpu_arvalid  = 1'b0,
+    output logic                       s_axi_ext_gpu_arready,
+    input  logic [EXT_GPU_ID_W-1:0]    s_axi_ext_gpu_arid     = '0,
+    input  logic [EXT_GPU_ADDR_W-1:0]  s_axi_ext_gpu_araddr   = '0,
+    input  logic [7:0]                 s_axi_ext_gpu_arlen    = 8'd0,
+    input  logic [2:0]                 s_axi_ext_gpu_arsize   = 3'b011,
+    input  logic [1:0]                 s_axi_ext_gpu_arburst  = 2'b01,
+    output logic                       s_axi_ext_gpu_rvalid,
+    input  logic                       s_axi_ext_gpu_rready   = 1'b1,
+    output logic [EXT_GPU_ID_W-1:0]    s_axi_ext_gpu_rid,
+    output logic [63:0]                s_axi_ext_gpu_rdata,
+    output logic [1:0]                 s_axi_ext_gpu_rresp,
+    output logic                       s_axi_ext_gpu_rlast,
+    input  logic                       s_axi_ext_gpu_awvalid  = 1'b0,
+    output logic                       s_axi_ext_gpu_awready,
+    input  logic [EXT_GPU_ID_W-1:0]    s_axi_ext_gpu_awid     = '0,
+    input  logic [EXT_GPU_ADDR_W-1:0]  s_axi_ext_gpu_awaddr   = '0,
+    input  logic [7:0]                 s_axi_ext_gpu_awlen    = 8'd0,
+    input  logic [2:0]                 s_axi_ext_gpu_awsize   = 3'b011,
+    input  logic [1:0]                 s_axi_ext_gpu_awburst  = 2'b01,
+    input  logic                       s_axi_ext_gpu_wvalid   = 1'b0,
+    output logic                       s_axi_ext_gpu_wready,
+    input  logic [63:0]                s_axi_ext_gpu_wdata    = 64'd0,
+    input  logic [7:0]                 s_axi_ext_gpu_wstrb    = 8'd0,
+    input  logic                       s_axi_ext_gpu_wlast    = 1'b0,
+    output logic                       s_axi_ext_gpu_bvalid,
+    input  logic                       s_axi_ext_gpu_bready   = 1'b1,
+    output logic [EXT_GPU_ID_W-1:0]    s_axi_ext_gpu_bid,
+    output logic [1:0]                 s_axi_ext_gpu_bresp,
+
+    // External GPU IRQ, Clock/Reset & Shared DFT/MBIST passthrough
+    input  logic                       ext_gpu_irq_i          = 1'b0,
+    input  logic                       ext_gpu_mbist_fail_i   = 1'b0,
+    output logic                       clk_gpu_o,
+    output logic                       rst_gpu_n_o,
+    output logic                       dft_scan_mode_o,
+    output logic                       dft_scan_en_o,
+    output logic                       dft_icg_test_en_o,
+    output logic                       mbist_en_o,
+    output logic [2:0]                 dft_ema_o,
+
     // ---- Observable Chip Clocks, Resets & Telemetry ----
     output logic                       clk_core_o,
     output logic                       clk_pix_o,
@@ -237,11 +304,13 @@ module nicodc_standalone_top #(
     // =========================================================================
     logic clk_core;
     logic clk_pix;
+    logic clk_gpu;
     logic rst_sys_n;
     logic rst_core_n;
     logic rst_disp_n;
     logic rst_dma_n;
     logic rst_vram_n;
+    logic rst_gpu_n;
 
     logic core_pll_locked;
     logic pix_pll_locked;
@@ -297,11 +366,13 @@ module nicodc_standalone_top #(
         .sim_pix_vco_clk    (sim_pix_vco_clk),
         .clk_core           (clk_core),
         .clk_pix            (clk_pix),
+        .clk_gpu            (clk_gpu),
         .rst_sys_n          (rst_sys_n),
         .rst_core_n         (rst_core_n),
         .rst_disp_n         (rst_disp_n),
         .rst_dma_n          (rst_dma_n),
         .rst_vram_n         (rst_vram_n),
+        .rst_gpu_n          (rst_gpu_n),
         .core_pll_locked    (core_pll_locked),
         .pix_pll_locked     (pix_pll_locked),
         .core_on_pll        (core_on_pll),
@@ -329,15 +400,19 @@ module nicodc_standalone_top #(
 
     assign clk_core_o        = clk_core;
     assign clk_pix_o         = clk_pix;
+    assign clk_gpu_o         = clk_gpu;
     assign rst_sys_n_o       = rst_sys_n;
     assign rst_core_n_o      = rst_core_n;
     assign rst_disp_n_o      = rst_disp_n;
+    assign rst_gpu_n_o       = rst_gpu_n;
     assign core_pll_locked_o = core_pll_locked;
     assign pix_pll_locked_o  = pix_pll_locked;
 
     // =========================================================================
     // 2. DFT & March-C- MBIST Controller (nicodc_dft_ctrl)
     // =========================================================================
+    wire ext_gpu_mbist_fail_eff = HAS_EXT_GPU ? ext_gpu_mbist_fail_i : 1'b0;
+
     nicodc_dft_ctrl #(
         .NUM_SRAM_BANKS   (8),
         .MBIST_ADDR_DEPTH (32)
@@ -348,7 +423,7 @@ module nicodc_standalone_top #(
         .dft_scan_en       (dft_scan_en_i),
         .dft_mbist_start   (dft_mbist_start_i),
         .dft_ema_cfg       (dft_ema_cfg_i),
-        .sram_mbist_fail_i (8'd0),
+        .sram_mbist_fail_i ({7'd0, ext_gpu_mbist_fail_eff}),
         .ext_mbist_bypass  (1'b0),
         .ext_mbist_done_i  (1'b0),
         .ext_mbist_pass_i  (1'b0),
@@ -366,9 +441,14 @@ module nicodc_standalone_top #(
         .scan_active_o     (scan_active)
     );
 
-    assign mbist_done_o  = mbist_done;
-    assign mbist_pass_o  = mbist_pass;
-    assign scan_active_o = scan_active;
+    assign mbist_done_o      = mbist_done;
+    assign mbist_pass_o      = mbist_pass;
+    assign scan_active_o     = scan_active;
+    assign dft_scan_mode_o   = dft_scan_mode_dist;
+    assign dft_scan_en_o     = dft_scan_en_dist;
+    assign dft_icg_test_en_o = dft_icg_test_en;
+    assign mbist_en_o        = mbist_en;
+    assign dft_ema_o         = dft_ema;
 
     // =========================================================================
     // 3. Boot Sequencer, SPI Flash Master, OTP & Bus Watchdog (0x2200..0x22FF)
@@ -544,6 +624,7 @@ module nicodc_standalone_top #(
     // Registered alive flags (avoid using async reset nets directly in synchronous logic)
     logic        core_alive_q;
     logic        dma_alive_q;
+    logic        gpu_alive_q;
 
     always_ff @(posedge clk_core or negedge rst_core_n) begin
         if (!rst_core_n) core_alive_q <= 1'b0;
@@ -555,30 +636,39 @@ module nicodc_standalone_top #(
         else             dma_alive_q <= 1'b1;
     end
 
+    always_ff @(posedge clk_core or negedge rst_gpu_n) begin
+        if (!rst_gpu_n)  gpu_alive_q <= 1'b0;
+        else             gpu_alive_q <= 1'b1;
+    end
+
     // Boot-strap override tracking for MEM_ROUTE_CFG (0x2120) and DPI_CTRL (0x1028)
     logic        mem_route_sw_override_q;
     logic        dpi_ctrl_sw_override_q;
 
-    localparam logic [2:0] SLV_CORE   = 3'd0;
-    localparam logic [2:0] SLV_CRU    = 3'd1;
-    localparam logic [2:0] SLV_DMA    = 3'd2;
-    localparam logic [2:0] SLV_SYS    = 3'd3;
-    localparam logic [2:0] SLV_UNMAP  = 3'd4;
-    localparam logic [2:0] SLV_INRST  = 3'd5;
+    localparam logic [2:0] SLV_CORE    = 3'd0;
+    localparam logic [2:0] SLV_CRU     = 3'd1;
+    localparam logic [2:0] SLV_DMA     = 3'd2;
+    localparam logic [2:0] SLV_SYS     = 3'd3;
+    localparam logic [2:0] SLV_UNMAP   = 3'd4;
+    localparam logic [2:0] SLV_INRST   = 3'd5;
+    localparam logic [2:0] SLV_EXT_GPU = 3'd6;
 
     function automatic logic [2:0] decode_csr_slave(
         input logic [7:0] addr_hi,
         input logic       core_alive,
-        input logic       dma_alive
+        input logic       dma_alive,
+        input logic       gpu_alive
     );
         if (addr_hi[7:5] == 3'b000) begin
-            return core_alive ? SLV_CORE : SLV_INRST; // 0x0000..0x1FFF
+            return core_alive ? SLV_CORE : SLV_INRST;             // 0x0000..0x1FFF
         end else if (addr_hi == 8'h20) begin
-            return SLV_CRU;                           // 0x2000..0x20FF
+            return SLV_CRU;                                       // 0x2000..0x20FF
         end else if (addr_hi == 8'h21) begin
-            return dma_alive ? SLV_DMA : SLV_INRST;   // 0x2100..0x21FF
+            return dma_alive ? SLV_DMA : SLV_INRST;               // 0x2100..0x21FF
         end else if (addr_hi == 8'h22) begin
-            return SLV_SYS;                           // 0x2200..0x22FF
+            return SLV_SYS;                                       // 0x2200..0x22FF
+        end else if (HAS_EXT_GPU && (addr_hi[7:5] == 3'b100)) begin
+            return gpu_alive ? SLV_EXT_GPU : SLV_INRST;           // 0x8000..0x9FFF (8 KiB GPU BAR0)
         end else begin
             return SLV_UNMAP;
         end
@@ -657,6 +747,13 @@ module nicodc_standalone_top #(
     assign sys_wstrb       = wr_strb_q;
     assign sys_bready      = (wr_st == WR_ISSUE) && (wr_slv_q == SLV_SYS);
 
+    assign m_axil_ext_gpu_awvalid = HAS_EXT_GPU && (wr_st == WR_ISSUE) && (wr_slv_q == SLV_EXT_GPU) && wr_aw_pend_q;
+    assign m_axil_ext_gpu_awaddr  = wr_addr_q[12:0];
+    assign m_axil_ext_gpu_wvalid  = HAS_EXT_GPU && (wr_st == WR_ISSUE) && (wr_slv_q == SLV_EXT_GPU) && wr_w_pend_q;
+    assign m_axil_ext_gpu_wdata   = wr_data_q;
+    assign m_axil_ext_gpu_wstrb   = wr_strb_q;
+    assign m_axil_ext_gpu_bready  = HAS_EXT_GPU && (wr_st == WR_ISSUE) && (wr_slv_q == SLV_EXT_GPU);
+
     logic wr_slv_awready, wr_slv_wready, wr_slv_bvalid;
     logic [1:0] wr_slv_bresp;
     always_comb begin
@@ -684,6 +781,12 @@ module nicodc_standalone_top #(
                 wr_slv_wready  = sys_wready;
                 wr_slv_bvalid  = sys_bvalid;
                 wr_slv_bresp   = sys_bresp;
+            end
+            SLV_EXT_GPU: begin
+                wr_slv_awready = m_axil_ext_gpu_awready;
+                wr_slv_wready  = m_axil_ext_gpu_wready;
+                wr_slv_bvalid  = m_axil_ext_gpu_bvalid;
+                wr_slv_bresp   = m_axil_ext_gpu_bresp;
             end
             default: begin
                 wr_slv_awready = 1'b1;
@@ -746,7 +849,7 @@ module nicodc_standalone_top #(
                         automatic logic [15:0] sel_addr = pick_m1 ? m1_aw_addr_q : m0_aw_addr_q;
                         automatic logic [31:0] sel_data = pick_m1 ? m1_w_data_q  : m0_w_data_q;
                         automatic logic [3:0]  sel_strb = pick_m1 ? m1_w_strb_q  : m0_w_strb_q;
-                        automatic logic [2:0]  sel_slv  = decode_csr_slave(sel_addr[15:8], core_alive_q, dma_alive_q);
+                        automatic logic [2:0]  sel_slv  = decode_csr_slave(sel_addr[15:8], core_alive_q, dma_alive_q, gpu_alive_q);
 
                         wr_owner_q <= pick_m1;
                         wr_rr_q    <= ~pick_m1;
@@ -776,8 +879,9 @@ module nicodc_standalone_top #(
 
                 WR_ISSUE: begin
                     // Guard against slave entering soft-reset mid-transaction
-                    if (((wr_slv_q == SLV_CORE) && !core_alive_q) ||
-                        ((wr_slv_q == SLV_DMA)  && !dma_alive_q)) begin
+                    if (((wr_slv_q == SLV_CORE)    && !core_alive_q) ||
+                        ((wr_slv_q == SLV_DMA)     && !dma_alive_q)  ||
+                        ((wr_slv_q == SLV_EXT_GPU) && !gpu_alive_q)) begin
                         wr_aw_pend_q <= 1'b0;
                         wr_w_pend_q  <= 1'b0;
                         wr_bresp_q   <= 2'b10;
@@ -872,6 +976,10 @@ module nicodc_standalone_top #(
     assign sys_araddr      = rd_addr_q;
     assign sys_rready      = (rd_st == RD_ISSUE) && (rd_slv_q == SLV_SYS);
 
+    assign m_axil_ext_gpu_arvalid = HAS_EXT_GPU && (rd_st == RD_ISSUE) && (rd_slv_q == SLV_EXT_GPU) && rd_ar_pend_q;
+    assign m_axil_ext_gpu_araddr  = rd_addr_q[12:0];
+    assign m_axil_ext_gpu_rready  = HAS_EXT_GPU && (rd_st == RD_ISSUE) && (rd_slv_q == SLV_EXT_GPU);
+
     logic        rd_slv_arready, rd_slv_rvalid;
     logic [31:0] rd_slv_rdata;
     logic [1:0]  rd_slv_rresp;
@@ -901,6 +1009,12 @@ module nicodc_standalone_top #(
                 rd_slv_rdata   = sys_rdata;
                 rd_slv_rresp   = sys_rresp;
             end
+            SLV_EXT_GPU: begin
+                rd_slv_arready = m_axil_ext_gpu_arready;
+                rd_slv_rvalid  = m_axil_ext_gpu_rvalid;
+                rd_slv_rdata   = m_axil_ext_gpu_rdata;
+                rd_slv_rresp   = m_axil_ext_gpu_rresp;
+            end
             default: begin
                 rd_slv_arready = 1'b1;
                 rd_slv_rvalid  = 1'b1;
@@ -926,7 +1040,7 @@ module nicodc_standalone_top #(
                     if (rd_pick_m0 || rd_pick_m1) begin
                         automatic logic        pick_m1  = rd_pick_m1;
                         automatic logic [15:0] sel_addr = pick_m1 ? dbg_araddr : host_csr_araddr;
-                        automatic logic [2:0]  sel_slv  = decode_csr_slave(sel_addr[15:8], core_alive_q, dma_alive_q);
+                        automatic logic [2:0]  sel_slv  = decode_csr_slave(sel_addr[15:8], core_alive_q, dma_alive_q, gpu_alive_q);
 
                         rd_owner_q <= pick_m1;
                         rd_rr_q    <= ~pick_m1;
@@ -945,8 +1059,9 @@ module nicodc_standalone_top #(
                 end
 
                 RD_ISSUE: begin
-                    if (((rd_slv_q == SLV_CORE) && !core_alive_q) ||
-                        ((rd_slv_q == SLV_DMA)  && !dma_alive_q)) begin
+                    if (((rd_slv_q == SLV_CORE)    && !core_alive_q) ||
+                        ((rd_slv_q == SLV_DMA)     && !dma_alive_q)  ||
+                        ((rd_slv_q == SLV_EXT_GPU) && !gpu_alive_q)) begin
                         rd_ar_pend_q <= 1'b0;
                         rd_data_q    <= 32'd0;
                         rd_rresp_q   <= 2'b10;
@@ -1169,7 +1284,8 @@ module nicodc_standalone_top #(
         .disp_i2c_eddc_seg_reg    (disp_i2c_eddc_seg_reg)
     );
 
-    assign irq_o = core_irq | sg_dma_irq;
+    wire ext_gpu_irq_eff = HAS_EXT_GPU ? ext_gpu_irq_i : 1'b0;
+    assign irq_o = core_irq | sg_dma_irq | ext_gpu_irq_eff;
 
     // =========================================================================
     // 7. Async 1-Pixel/Cycle Parallel DPI Display Bridge (clk_core -> clk_pix)
@@ -1409,97 +1525,228 @@ module nicodc_standalone_top #(
     logic [3:0]   dma_vram_bid;
     logic [1:0]   dma_vram_bresp;
 
-    nicodc_sg_dma_axi #(
-        .DATA_FIFO_DEPTH    (512),
-        .DESC_FIFO_DEPTH    (64),
-        .MAX_BURST_BEATS    (32),
-        .MAX_INFLIGHT_BEATS (256),
-        .MAX_WR_OUTSTANDING (16)
-    ) u_sg_dma (
-        .clk                (clk_core),
-        .rst_n              (rst_dma_n),
-        .dft_mbist_en       (mbist_en),
-        .dft_ema            (dft_ema),
-        .s_axil_awvalid     (dma_csr_awvalid),
-        .s_axil_awready     (dma_csr_awready),
-        .s_axil_awaddr      (dma_csr_awaddr),
-        .s_axil_wvalid      (dma_csr_wvalid),
-        .s_axil_wready      (dma_csr_wready),
-        .s_axil_wdata       (dma_csr_wdata),
-        .s_axil_wstrb       (dma_csr_wstrb),
-        .s_axil_bvalid      (dma_csr_bvalid),
-        .s_axil_bready      (dma_csr_bready),
-        .s_axil_bresp       (dma_csr_bresp),
-        .s_axil_arvalid     (dma_csr_arvalid),
-        .s_axil_arready     (dma_csr_arready),
-        .s_axil_araddr      (dma_csr_araddr),
-        .s_axil_rvalid      (dma_csr_rvalid),
-        .s_axil_rready      (dma_csr_rready),
-        .s_axil_rdata       (dma_csr_rdata),
-        .s_axil_rresp       (dma_csr_rresp),
-        .mem_route_rd       (dma_mem_route_rd),
-        .mem_route_wb       (dma_mem_route_wb),
-        .urgent_boost       (dma_urgent_boost),
-        .dma_irq            (sg_dma_irq),
-        .m_axi_host_arvalid (dma_host_arvalid),
-        .m_axi_host_arready (dma_host_arready),
-        .m_axi_host_arid    (dma_host_arid),
-        .m_axi_host_araddr  (dma_host_araddr),
-        .m_axi_host_arlen   (dma_host_arlen),
-        .m_axi_host_arsize  (dma_host_arsize),
-        .m_axi_host_arburst (dma_host_arburst),
-        .m_axi_host_rvalid  (dma_host_rvalid),
-        .m_axi_host_rready  (dma_host_rready),
-        .m_axi_host_rid     (dma_host_rid),
-        .m_axi_host_rdata   (dma_host_rdata),
-        .m_axi_host_rresp   (dma_host_rresp),
-        .m_axi_host_rlast   (dma_host_rlast),
-        .m_axi_host_awvalid (dma_host_awvalid),
-        .m_axi_host_awready (dma_host_awready),
-        .m_axi_host_awid    (dma_host_awid),
-        .m_axi_host_awaddr  (dma_host_awaddr),
-        .m_axi_host_awlen   (dma_host_awlen),
-        .m_axi_host_awsize  (dma_host_awsize),
-        .m_axi_host_awburst (dma_host_awburst),
-        .m_axi_host_wvalid  (dma_host_wvalid),
-        .m_axi_host_wready  (dma_host_wready),
-        .m_axi_host_wdata   (dma_host_wdata),
-        .m_axi_host_wstrb   (dma_host_wstrb),
-        .m_axi_host_wlast   (dma_host_wlast),
-        .m_axi_host_bvalid  (dma_host_bvalid),
-        .m_axi_host_bready  (dma_host_bready),
-        .m_axi_host_bid     (dma_host_bid),
-        .m_axi_host_bresp   (dma_host_bresp),
-        .m_axi_vram_arvalid (dma_vram_arvalid),
-        .m_axi_vram_arready (dma_vram_arready),
-        .m_axi_vram_arid    (dma_vram_arid),
-        .m_axi_vram_araddr  (dma_vram_araddr),
-        .m_axi_vram_arlen   (dma_vram_arlen),
-        .m_axi_vram_arsize  (dma_vram_arsize),
-        .m_axi_vram_arburst (dma_vram_arburst),
-        .m_axi_vram_rvalid  (dma_vram_rvalid),
-        .m_axi_vram_rready  (dma_vram_rready),
-        .m_axi_vram_rid     (dma_vram_rid),
-        .m_axi_vram_rdata   (dma_vram_rdata),
-        .m_axi_vram_rresp   (dma_vram_rresp),
-        .m_axi_vram_rlast   (dma_vram_rlast),
-        .m_axi_vram_awvalid (dma_vram_awvalid),
-        .m_axi_vram_awready (dma_vram_awready),
-        .m_axi_vram_awid    (dma_vram_awid),
-        .m_axi_vram_awaddr  (dma_vram_awaddr),
-        .m_axi_vram_awlen   (dma_vram_awlen),
-        .m_axi_vram_awsize  (dma_vram_awsize),
-        .m_axi_vram_awburst (dma_vram_awburst),
-        .m_axi_vram_wvalid  (dma_vram_wvalid),
-        .m_axi_vram_wready  (dma_vram_wready),
-        .m_axi_vram_wdata   (dma_vram_wdata),
-        .m_axi_vram_wstrb   (dma_vram_wstrb),
-        .m_axi_vram_wlast   (dma_vram_wlast),
-        .m_axi_vram_bvalid  (dma_vram_bvalid),
-        .m_axi_vram_bready  (dma_vram_bready),
-        .m_axi_vram_bid     (dma_vram_bid),
-        .m_axi_vram_bresp   (dma_vram_bresp)
-    );
+    generate
+        if (HAS_SG_DMA) begin : g_sg_dma
+            nicodc_sg_dma_axi #(
+                .DATA_FIFO_DEPTH    (512),
+                .DESC_FIFO_DEPTH    (64),
+                .MAX_BURST_BEATS    (32),
+                .MAX_INFLIGHT_BEATS (256),
+                .MAX_WR_OUTSTANDING (16)
+            ) u_sg_dma (
+                .clk                (clk_core),
+                .rst_n              (rst_dma_n),
+                .dft_mbist_en       (mbist_en),
+                .dft_ema            (dft_ema),
+                .s_axil_awvalid     (dma_csr_awvalid),
+                .s_axil_awready     (dma_csr_awready),
+                .s_axil_awaddr      (dma_csr_awaddr),
+                .s_axil_wvalid      (dma_csr_wvalid),
+                .s_axil_wready      (dma_csr_wready),
+                .s_axil_wdata       (dma_csr_wdata),
+                .s_axil_wstrb       (dma_csr_wstrb),
+                .s_axil_bvalid      (dma_csr_bvalid),
+                .s_axil_bready      (dma_csr_bready),
+                .s_axil_bresp       (dma_csr_bresp),
+                .s_axil_arvalid     (dma_csr_arvalid),
+                .s_axil_arready     (dma_csr_arready),
+                .s_axil_araddr      (dma_csr_araddr),
+                .s_axil_rvalid      (dma_csr_rvalid),
+                .s_axil_rready      (dma_csr_rready),
+                .s_axil_rdata       (dma_csr_rdata),
+                .s_axil_rresp       (dma_csr_rresp),
+                .mem_route_rd       (dma_mem_route_rd),
+                .mem_route_wb       (dma_mem_route_wb),
+                .urgent_boost       (dma_urgent_boost),
+                .dma_irq            (sg_dma_irq),
+                .m_axi_host_arvalid (dma_host_arvalid),
+                .m_axi_host_arready (dma_host_arready),
+                .m_axi_host_arid    (dma_host_arid),
+                .m_axi_host_araddr  (dma_host_araddr),
+                .m_axi_host_arlen   (dma_host_arlen),
+                .m_axi_host_arsize  (dma_host_arsize),
+                .m_axi_host_arburst (dma_host_arburst),
+                .m_axi_host_rvalid  (dma_host_rvalid),
+                .m_axi_host_rready  (dma_host_rready),
+                .m_axi_host_rid     (dma_host_rid),
+                .m_axi_host_rdata   (dma_host_rdata),
+                .m_axi_host_rresp   (dma_host_rresp),
+                .m_axi_host_rlast   (dma_host_rlast),
+                .m_axi_host_awvalid (dma_host_awvalid),
+                .m_axi_host_awready (dma_host_awready),
+                .m_axi_host_awid    (dma_host_awid),
+                .m_axi_host_awaddr  (dma_host_awaddr),
+                .m_axi_host_awlen   (dma_host_awlen),
+                .m_axi_host_awsize  (dma_host_awsize),
+                .m_axi_host_awburst (dma_host_awburst),
+                .m_axi_host_wvalid  (dma_host_wvalid),
+                .m_axi_host_wready  (dma_host_wready),
+                .m_axi_host_wdata   (dma_host_wdata),
+                .m_axi_host_wstrb   (dma_host_wstrb),
+                .m_axi_host_wlast   (dma_host_wlast),
+                .m_axi_host_bvalid  (dma_host_bvalid),
+                .m_axi_host_bready  (dma_host_bready),
+                .m_axi_host_bid     (dma_host_bid),
+                .m_axi_host_bresp   (dma_host_bresp),
+                .m_axi_vram_arvalid (dma_vram_arvalid),
+                .m_axi_vram_arready (dma_vram_arready),
+                .m_axi_vram_arid    (dma_vram_arid),
+                .m_axi_vram_araddr  (dma_vram_araddr),
+                .m_axi_vram_arlen   (dma_vram_arlen),
+                .m_axi_vram_arsize  (dma_vram_arsize),
+                .m_axi_vram_arburst (dma_vram_arburst),
+                .m_axi_vram_rvalid  (dma_vram_rvalid),
+                .m_axi_vram_rready  (dma_vram_rready),
+                .m_axi_vram_rid     (dma_vram_rid),
+                .m_axi_vram_rdata   (dma_vram_rdata),
+                .m_axi_vram_rresp   (dma_vram_rresp),
+                .m_axi_vram_rlast   (dma_vram_rlast),
+                .m_axi_vram_awvalid (dma_vram_awvalid),
+                .m_axi_vram_awready (dma_vram_awready),
+                .m_axi_vram_awid    (dma_vram_awid),
+                .m_axi_vram_awaddr  (dma_vram_awaddr),
+                .m_axi_vram_awlen   (dma_vram_awlen),
+                .m_axi_vram_awsize  (dma_vram_awsize),
+                .m_axi_vram_awburst (dma_vram_awburst),
+                .m_axi_vram_wvalid  (dma_vram_wvalid),
+                .m_axi_vram_wready  (dma_vram_wready),
+                .m_axi_vram_wdata   (dma_vram_wdata),
+                .m_axi_vram_wstrb   (dma_vram_wstrb),
+                .m_axi_vram_wlast   (dma_vram_wlast),
+                .m_axi_vram_bvalid  (dma_vram_bvalid),
+                .m_axi_vram_bready  (dma_vram_bready),
+                .m_axi_vram_bid     (dma_vram_bid),
+                .m_axi_vram_bresp   (dma_vram_bresp)
+            );
+        end else begin : g_no_sg_dma
+            // Minimal 3-bit MEM_ROUTE_CFG (0x2120) stub when SG DMA is pruned (e.g. fused with nicoGPU).
+            // DMA_ID (0x2100) reads 0 so software auto-detects SG DMA absence while QoS/routing stays live.
+            logic        stub_aw_v, stub_w_v;
+            logic [5:0]  stub_aw_word_q;
+            logic [2:0]  stub_w_bits_q;
+            logic        stub_w_strb0_q;
+            logic        stub_bvalid_q;
+            logic        stub_rvalid_q;
+            logic [31:0] stub_rdata_q;
+            logic        stub_route_rd_q;
+            logic        stub_route_wb_q;
+            logic        stub_urgent_q;
+
+            assign dma_csr_awready = !stub_aw_v && !stub_bvalid_q;
+            assign dma_csr_wready  = !stub_w_v  && !stub_bvalid_q;
+            assign dma_csr_bvalid  = stub_bvalid_q;
+            assign dma_csr_bresp   = 2'b00;
+            assign dma_csr_arready = !stub_rvalid_q;
+            assign dma_csr_rvalid  = stub_rvalid_q;
+            assign dma_csr_rdata   = stub_rdata_q;
+            assign dma_csr_rresp   = 2'b00;
+
+            assign dma_mem_route_rd = stub_route_rd_q;
+            assign dma_mem_route_wb = stub_route_wb_q;
+            assign dma_urgent_boost = stub_urgent_q;
+            assign sg_dma_irq       = 1'b0;
+
+            always_ff @(posedge clk_core or negedge rst_dma_n) begin
+                if (!rst_dma_n) begin
+                    stub_aw_v       <= 1'b0;
+                    stub_w_v        <= 1'b0;
+                    stub_aw_word_q  <= 6'd0;
+                    stub_w_bits_q   <= 3'd0;
+                    stub_w_strb0_q  <= 1'b0;
+                    stub_bvalid_q   <= 1'b0;
+                    stub_rvalid_q   <= 1'b0;
+                    stub_rdata_q    <= 32'd0;
+                    stub_route_rd_q <= 1'b0;
+                    stub_route_wb_q <= 1'b0;
+                    stub_urgent_q   <= 1'b0;
+                end else begin
+                    if (stub_bvalid_q && dma_csr_bready) stub_bvalid_q <= 1'b0;
+                    if (dma_csr_awvalid && dma_csr_awready) begin
+                        stub_aw_v      <= 1'b1;
+                        stub_aw_word_q <= dma_csr_awaddr[7:2];
+                    end
+                    if (dma_csr_wvalid && dma_csr_wready) begin
+                        stub_w_v       <= 1'b1;
+                        stub_w_bits_q  <= {dma_csr_wdata[4], dma_csr_wdata[1:0]};
+                        stub_w_strb0_q <= dma_csr_wstrb[0];
+                    end
+                    if ((stub_aw_v || (dma_csr_awvalid && dma_csr_awready)) &&
+                        (stub_w_v  || (dma_csr_wvalid  && dma_csr_wready))  &&
+                        !stub_bvalid_q) begin
+                        automatic logic [5:0] wa = stub_aw_v ? stub_aw_word_q : dma_csr_awaddr[7:2];
+                        automatic logic [2:0] wb = stub_w_v  ? stub_w_bits_q  : {dma_csr_wdata[4], dma_csr_wdata[1:0]};
+                        automatic logic       ws = stub_w_v  ? stub_w_strb0_q : dma_csr_wstrb[0];
+                        stub_aw_v     <= 1'b0;
+                        stub_w_v      <= 1'b0;
+                        stub_bvalid_q <= 1'b1;
+                        if ((wa == NICODC_SG_DMA_MEM_ROUTE_CFG[7:2]) && ws) begin
+                            stub_route_rd_q <= wb[0];
+                            stub_route_wb_q <= wb[1];
+                            stub_urgent_q   <= wb[2];
+                        end
+                    end
+
+                    if (stub_rvalid_q && dma_csr_rready) stub_rvalid_q <= 1'b0;
+                    if (dma_csr_arvalid && dma_csr_arready) begin
+                        stub_rvalid_q <= 1'b1;
+                        if (dma_csr_araddr[7:2] == NICODC_SG_DMA_MEM_ROUTE_CFG[7:2]) begin
+                            stub_rdata_q <= {27'd0, stub_urgent_q, 2'd0, stub_route_wb_q, stub_route_rd_q};
+                        end else begin
+                            stub_rdata_q <= 32'd0;
+                        end
+                    end
+                end
+            end
+
+            assign dma_host_arvalid = 1'b0;
+            assign dma_host_arid    = 4'd0;
+            assign dma_host_araddr  = 48'd0;
+            assign dma_host_arlen   = 8'd0;
+            assign dma_host_arsize  = 3'd4;
+            assign dma_host_arburst = 2'b01;
+            assign dma_host_rready  = 1'b1;
+            assign dma_host_awvalid = 1'b0;
+            assign dma_host_awid    = 4'd0;
+            assign dma_host_awaddr  = 48'd0;
+            assign dma_host_awlen   = 8'd0;
+            assign dma_host_awsize  = 3'd4;
+            assign dma_host_awburst = 2'b01;
+            assign dma_host_wvalid  = 1'b0;
+            assign dma_host_wdata   = 128'd0;
+            assign dma_host_wstrb   = 16'd0;
+            assign dma_host_wlast   = 1'b0;
+            assign dma_host_bready  = 1'b1;
+
+            assign dma_vram_arvalid = 1'b0;
+            assign dma_vram_arid    = 4'd0;
+            assign dma_vram_araddr  = 32'd0;
+            assign dma_vram_arlen   = 8'd0;
+            assign dma_vram_arsize  = 3'd4;
+            assign dma_vram_arburst = 2'b01;
+            assign dma_vram_rready  = 1'b1;
+            assign dma_vram_awvalid = 1'b0;
+            assign dma_vram_awid    = 4'd0;
+            assign dma_vram_awaddr  = 32'd0;
+            assign dma_vram_awlen   = 8'd0;
+            assign dma_vram_awsize  = 3'd4;
+            assign dma_vram_awburst = 2'b01;
+            assign dma_vram_wvalid  = 1'b0;
+            assign dma_vram_wdata   = 128'd0;
+            assign dma_vram_wstrb   = 16'd0;
+            assign dma_vram_wlast   = 1'b0;
+            assign dma_vram_bready  = 1'b1;
+
+            wire unused_no_sg_dma = &{1'b0,
+                dma_csr_awaddr[15:8], dma_csr_awaddr[1:0],
+                dma_csr_araddr[15:8], dma_csr_araddr[1:0],
+                dma_csr_wdata[31:5], dma_csr_wdata[3:2], dma_csr_wstrb[3:1],
+                dma_host_arready, dma_host_rvalid, dma_host_rid, dma_host_rdata, dma_host_rresp, dma_host_rlast,
+                dma_host_awready, dma_host_wready, dma_host_bvalid, dma_host_bid, dma_host_bresp,
+                dma_vram_arready, dma_vram_rvalid, dma_vram_rid, dma_vram_rdata, dma_vram_rresp, dma_vram_rlast,
+                dma_vram_awready, dma_vram_wready, dma_vram_bvalid, dma_vram_bid, dma_vram_bresp
+            };
+        end
+    endgenerate
 
     // Effective runtime dual memory mode (defaulting from boot strap bit 0 until SW writes 0x2120)
     wire eff_mem_route_rd = mem_route_sw_override_q ? dma_mem_route_rd : boot_mem_mode;
@@ -1589,7 +1836,11 @@ module nicodc_standalone_top #(
     logic [1:0]  xbar_sys_bresp;
 
     nicodc_chip_xbar #(
-        .OUTSTANDING_DEPTH (16)
+        .OUTSTANDING_DEPTH (16),
+        .HAS_SG_DMA        (HAS_SG_DMA),
+        .HAS_EXT_GPU_MST   (HAS_EXT_GPU),
+        .GPU_ADDR_W        (EXT_GPU_ADDR_W),
+        .GPU_ID_W          (EXT_GPU_ID_W)
     ) u_chip_xbar (
         .clk               (clk_core),
         .rst_n             (rst_sys_n),
@@ -1682,6 +1933,35 @@ module nicodc_standalone_top #(
         .host_vram_bready  (host_vram_bready),
         .host_vram_bid     (host_vram_bid),
         .host_vram_bresp   (host_vram_bresp),
+        .gpu_arvalid       (s_axi_ext_gpu_arvalid),
+        .gpu_arready       (s_axi_ext_gpu_arready),
+        .gpu_arid          (s_axi_ext_gpu_arid),
+        .gpu_araddr        (s_axi_ext_gpu_araddr),
+        .gpu_arlen         (s_axi_ext_gpu_arlen),
+        .gpu_arsize        (s_axi_ext_gpu_arsize),
+        .gpu_arburst       (s_axi_ext_gpu_arburst),
+        .gpu_rvalid        (s_axi_ext_gpu_rvalid),
+        .gpu_rready        (s_axi_ext_gpu_rready),
+        .gpu_rid           (s_axi_ext_gpu_rid),
+        .gpu_rdata         (s_axi_ext_gpu_rdata),
+        .gpu_rresp         (s_axi_ext_gpu_rresp),
+        .gpu_rlast         (s_axi_ext_gpu_rlast),
+        .gpu_awvalid       (s_axi_ext_gpu_awvalid),
+        .gpu_awready       (s_axi_ext_gpu_awready),
+        .gpu_awid          (s_axi_ext_gpu_awid),
+        .gpu_awaddr        (s_axi_ext_gpu_awaddr),
+        .gpu_awlen         (s_axi_ext_gpu_awlen),
+        .gpu_awsize        (s_axi_ext_gpu_awsize),
+        .gpu_awburst       (s_axi_ext_gpu_awburst),
+        .gpu_wvalid        (s_axi_ext_gpu_wvalid),
+        .gpu_wready        (s_axi_ext_gpu_wready),
+        .gpu_wdata         (s_axi_ext_gpu_wdata),
+        .gpu_wstrb         (s_axi_ext_gpu_wstrb),
+        .gpu_wlast         (s_axi_ext_gpu_wlast),
+        .gpu_bvalid        (s_axi_ext_gpu_bvalid),
+        .gpu_bready        (s_axi_ext_gpu_bready),
+        .gpu_bid           (s_axi_ext_gpu_bid),
+        .gpu_bresp         (s_axi_ext_gpu_bresp),
         .m_vram_arvalid    (xbar_vram_arvalid),
         .m_vram_arready    (xbar_vram_arready),
         .m_vram_arid       (xbar_vram_arid),
@@ -2064,7 +2344,8 @@ module nicodc_standalone_top #(
             end
 
             nicodc_host_par_bridge #(
-                .CDC_FIFO_DEPTH (32)
+                .CDC_FIFO_DEPTH  (32),
+                .CDC_USE_REGFILE (CDC_USE_REGFILE)
             ) u_host_par_bridge (
                 .clk                (clk_core),
                 .rst_n              (rst_sys_n),
@@ -2082,6 +2363,7 @@ module nicodc_standalone_top #(
                 .hb_oe              (hb_oe),
                 .hb_irq_n           (hb_irq_n),
                 .irq_in             (core_irq | sg_dma_irq),
+                .ext_irq_i          (ext_gpu_irq_eff),
                 .m_axil_csr_awvalid (host_csr_awvalid),
                 .m_axil_csr_awready (host_csr_awready),
                 .m_axil_csr_awaddr  (host_csr_awaddr),
@@ -2435,7 +2717,7 @@ module nicodc_standalone_top #(
                 .irq_dc              (core_irq),
                 .irq_dma             (sg_dma_irq),
                 .irq_wdog            (wdog_timeout_pulse),
-                .irq_misc            (hpd_change_pulse),
+                .irq_misc            (hpd_change_pulse | ext_gpu_irq_eff),
                 .pcie_irq_vec        (pcie_irq_vec),
                 .pcie_msi_req        (pcie_msi_req),
                 .pcie_msi_vec        (pcie_msi_vec),
@@ -2477,7 +2759,10 @@ module nicodc_standalone_top #(
         phy_i2c_reg_reg[31:8], phy_i2c_wdata_reg[31:8],
         phy_recfg_ctrl_reg, phy_recfg_start_pulse, phy_recfg_addr_reg, phy_recfg_wdata_reg,
         disp_dpi_ctrl_reg[31:7],
-        disp_i2c_eddc_seg_reg[31:15], disp_i2c_eddc_seg_reg[11:9]
+        disp_i2c_eddc_seg_reg[31:15], disp_i2c_eddc_seg_reg[11:9],
+        ext_gpu_irq_i, ext_gpu_mbist_fail_i,
+        m_axil_ext_gpu_awready, m_axil_ext_gpu_wready, m_axil_ext_gpu_bvalid, m_axil_ext_gpu_bresp,
+        m_axil_ext_gpu_arready, m_axil_ext_gpu_rvalid, m_axil_ext_gpu_rdata, m_axil_ext_gpu_rresp
     };
 
 endmodule

@@ -33,11 +33,13 @@ module nicodc_cru #(
     // ---- Generated Clocks & Hierarchical Resets ----
     output logic        clk_core,            // Core/System clock (glitch-free mux: refclk / Core PLL)
     output logic        clk_pix,             // Pixel clock (glitch-free mux: ext_pixclk / Pixel PLL div)
+    output logic        clk_gpu,             // Optional external GPU clock (clk_core or /2, ICG gated)
     output logic        rst_sys_n,           // System/CSR reset (POR + ext_rst_n)
     output logic        rst_core_n,          // nicodc_core reset
     output logic        rst_disp_n,          // disp_bridge & DPI output reset (clk_pix domain)
     output logic        rst_dma_n,           // SG_DMA reset
     output logic        rst_vram_n,          // Local VRAM controller reset
+    output logic        rst_gpu_n,           // Independent external GPU (nicogpu) reset
 
     // ---- Status / Telemetry Outputs ----
     output logic        core_pll_locked,
@@ -91,6 +93,9 @@ module nicodc_cru #(
     logic        reg_disp_out_rst;
     logic        reg_sg_dma_rst;
     logic        reg_vram_ctrl_rst;
+    logic        reg_gpu_rst;
+    logic        reg_gpu_clk_en;
+    logic        reg_gpu_clk_div2;
 
     // Reset cause status registers (cleared ONLY by por_n so ext/FLR/WDOG causes survive)
     logic        cause_por_q;
@@ -283,6 +288,9 @@ module nicodc_cru #(
             reg_disp_out_rst    <= 1'b0;
             reg_sg_dma_rst      <= 1'b0;
             reg_vram_ctrl_rst   <= 1'b0;
+            reg_gpu_rst         <= 1'b0;
+            reg_gpu_clk_en      <= NICODC_CRU_GPU_CLK_CTRL_RESET[NICODC_CRU_GPU_CLK_CTRL_GPU_CLK_EN_SHIFT];
+            reg_gpu_clk_div2    <= NICODC_CRU_GPU_CLK_CTRL_RESET[NICODC_CRU_GPU_CLK_CTRL_GPU_CLK_DIV2_SHIFT];
         end else begin
             // Clear div_cfg_dirty once MCP accepts the transfer
             if (div_cfg_dirty && div_mcp_src_ready) begin
@@ -354,13 +362,21 @@ module nicodc_cru #(
                     end
 
                     NICODC_CRU_RST_CTRL[7:0]: begin
-                        cur_reg = {28'd0, reg_vram_ctrl_rst, reg_sg_dma_rst,
+                        cur_reg = {27'd0, reg_gpu_rst, reg_vram_ctrl_rst, reg_sg_dma_rst,
                                    reg_disp_out_rst, reg_dc_core_rst};
                         nxt_reg = apply_wstrb(cur_reg, wr_data, wr_strb);
                         reg_dc_core_rst   <= nxt_reg[NICODC_CRU_RST_CTRL_DC_CORE_RST_SHIFT];
                         reg_disp_out_rst  <= nxt_reg[NICODC_CRU_RST_CTRL_DISP_OUT_RST_SHIFT];
                         reg_sg_dma_rst    <= nxt_reg[NICODC_CRU_RST_CTRL_SG_DMA_RST_SHIFT];
                         reg_vram_ctrl_rst <= nxt_reg[NICODC_CRU_RST_CTRL_VRAM_CTRL_RST_SHIFT];
+                        reg_gpu_rst       <= nxt_reg[NICODC_CRU_RST_CTRL_GPU_RST_SHIFT];
+                    end
+
+                    NICODC_CRU_GPU_CLK_CTRL[7:0]: begin
+                        cur_reg = {30'd0, reg_gpu_clk_div2, reg_gpu_clk_en};
+                        nxt_reg = apply_wstrb(cur_reg, wr_data, wr_strb);
+                        reg_gpu_clk_en   <= nxt_reg[NICODC_CRU_GPU_CLK_CTRL_GPU_CLK_EN_SHIFT];
+                        reg_gpu_clk_div2 <= nxt_reg[NICODC_CRU_GPU_CLK_CTRL_GPU_CLK_DIV2_SHIFT];
                     end
 
                     default: begin
@@ -394,11 +410,14 @@ module nicodc_cru #(
                         s_axil_rdata <= {23'd0, reg_pix_ddr_half_en, reg_pix_post_div};
                     end
                     NICODC_CRU_RST_CTRL[7:0]: begin
-                        s_axil_rdata <= {28'd0, reg_vram_ctrl_rst, reg_sg_dma_rst,
+                        s_axil_rdata <= {27'd0, reg_gpu_rst, reg_vram_ctrl_rst, reg_sg_dma_rst,
                                          reg_disp_out_rst, reg_dc_core_rst};
                     end
                     NICODC_CRU_RST_STATUS[7:0]: begin
                         s_axil_rdata <= {28'd0, rst_status_csr};
+                    end
+                    NICODC_CRU_GPU_CLK_CTRL[7:0]: begin
+                        s_axil_rdata <= {30'd0, reg_gpu_clk_div2, reg_gpu_clk_en};
                     end
                     default: begin
                         s_axil_rdata <= 32'd0;
@@ -602,7 +621,7 @@ module nicodc_cru #(
     );
 
     // =========================================================================
-    // 7. Hierarchical Reset Tree (with clean DFT scan bypass)
+    // 7. Hierarchical Reset Tree & Optional External GPU Clock/Reset
     // =========================================================================
     wire chip_arst_n = por_n & ext_rst_n;
 
@@ -610,6 +629,7 @@ module nicodc_cru #(
     wire disp_arst_n = dft_scan_mode ? chip_arst_n : (chip_arst_n & subsys_hw_rst_n & (~reg_disp_out_rst));
     wire dma_arst_n  = dft_scan_mode ? chip_arst_n : (chip_arst_n & subsys_hw_rst_n & (~reg_sg_dma_rst));
     wire vram_arst_n = dft_scan_mode ? chip_arst_n : (chip_arst_n & subsys_hw_rst_n & (~reg_vram_ctrl_rst));
+    wire gpu_arst_n  = dft_scan_mode ? chip_arst_n : (chip_arst_n & subsys_hw_rst_n & (~reg_gpu_rst));
 
     nicodc_prim_rst_sync #(.STAGES(3)) u_rst_sys (
         .clk       (clk_core),
@@ -646,7 +666,42 @@ module nicodc_cru #(
         .rst_n_out (rst_vram_n)
     );
 
-    wire unused_cru = &{1'b0, unused_addr_hi, pix_div_mux_active_unused};
+    // Optional external GPU (nicogpu) /2 divider + glitch-free mux + ICG + independent reset
+    logic clk_core_div2_q;
+    always_ff @(posedge clk_core or negedge rst_sys_n) begin
+        if (!rst_sys_n) clk_core_div2_q <= 1'b0;
+        else            clk_core_div2_q <= ~clk_core_div2_q;
+    end
+
+    logic clk_gpu_ungated;
+    logic gpu_mux_active_unused;
+
+    nicodc_prim_clk_mux u_gpu_clk_mux (
+        .clk0       (clk_core),
+        .clk1       (clk_core_div2_q),
+        .rst0_n     (rst_sys_n),
+        .rst1_n     (rst_sys_n),
+        .sel        (reg_gpu_clk_div2),
+        .test_mode  (dft_scan_mode),
+        .clk_out    (clk_gpu_ungated),
+        .active_sel (gpu_mux_active_unused)
+    );
+
+    nicodc_prim_icg u_gpu_clk_icg (
+        .clk_in  (clk_gpu_ungated),
+        .en      (reg_gpu_clk_en),
+        .test_en (dft_scan_mode),
+        .clk_out (clk_gpu)
+    );
+
+    nicodc_prim_rst_sync #(.STAGES(3)) u_rst_gpu (
+        .clk       (clk_gpu_ungated),
+        .arst_n    (gpu_arst_n),
+        .test_mode (dft_scan_mode),
+        .rst_n_out (rst_gpu_n)
+    );
+
+    wire unused_cru = &{1'b0, unused_addr_hi, pix_div_mux_active_unused, gpu_mux_active_unused};
     // Suppress unused warning cleanly via self-contained dummy check
     wire _unused_ok = unused_cru;
 

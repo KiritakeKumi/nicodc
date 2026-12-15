@@ -100,3 +100,22 @@ All vendor/foundry-specific constructs are isolated in `rtl/prim/`:
 ## 6. Linux Device Tree Integration
 
 See [`sw/nicodc/nicodc-ics55.dtsi`](../sw/nicodc/nicodc-ics55.dtsi) for a complete Device Tree binding example connecting `nicodc_soc_macro` to a CMA memory region and an external DPI-to-HDMI `drm_bridge` via `of_graph`, supported out of the box by `sw/nicodc/nicodc_platform.c`.
+
+---
+
+## 7. Optional External GPU Fusion Shell (`nicodc_standalone_top` & `nicodc_padring`)
+
+For co-packaged or shared-die graphics test chips (e.g., pairing `nicodc` with `nicogpu`), [`rtl/chip/nicodc_standalone_top.sv`](../rtl/chip/nicodc_standalone_top.sv), [`rtl/chip/nicodc_padring.sv`](../rtl/chip/nicodc_padring.sv), and [`rtl/subsys/nicodc_chip_xbar.sv`](../rtl/subsys/nicodc_chip_xbar.sv) expose strictly opt-in parameters (all disabled by default for 100% backward compatibility):
+
+| Parameter / Port | Default | Description |
+| :--- | :---: | :--- |
+| `HAS_EXT_GPU` (`nicodc_standalone_top`) | `1'b0` | Enables the `0x8000..0x9FFF` (8 KiB, `[12:0]`) `m_axil_ext_gpu_*` BAR0 aperture (reachable from both Host CSR and JTAG Debug TAP, guarded with `SLVERR` while `CRU.RST_CTRL.GPU_RST=1`), `s_axi_ext_gpu_*` 64-bit shared-VRAM AXI4 master slot, `clk_gpu_o` / `rst_gpu_n_o`, and `ext_gpu_mbist_fail_i` aggregation. |
+| `HAS_EXT_GPU_MST` (`nicodc_chip_xbar`) | `1'b0` | Allocates master ID slot `SEL_GPU = 2'd3` with ID-tracking FIFOs (`EXT_GPU_ID_W`, default `4`) while preserving strict `dc_rd` `arqos[3]` / `urgent_boost` preemption to prevent display underflow. |
+| `HAS_SG_DMA` (`nicodc_standalone_top` / `nicodc_padring` / `nicodc_chip_xbar`) | `1'b1` | Set `0` when the attached GPU provides its own DMA engine to prune `nicodc_sg_dma_axi` and its 128b→64b downsizer; retains a 3-FF `0x2120` (`MEM_ROUTE_CFG`) stub (`DMA_ID` reads `0`). |
+| `EXT_VRAM_DATA_W` (`nicodc_padring` / `nicodc_standalone_top`) | `16` | Parameterizes the ADMUX external VRAM bus to `16` (116 pads) or `32` (134 pads) bits for concurrent GPU rendering and 720p60 scanout. |
+| `CRU.RST_CTRL.GPU_RST` (`0x2014[4]`) & `CRU.GPU_CLK_CTRL` (`0x201C`) | Reset `0` / `0x1` | Independent GPU soft reset (`rst_gpu_n_o`, isolated from DC/DPI scanout and bypassed under `dft_scan_mode=1`), clock gate (`GPU_CLK_EN`), and glitch-free `/2` divider (`GPU_CLK_DIV2`). |
+| `ext_gpu_irq_i` / `ext_irq_i` (`nicodc_host_par_bridge`) | `1'b0` | Aggregated into active-low `hb_irq_n` and reported separately on `OP_SYS_POLL` idle word `bit[1]` (`bit[0]` = DC IRQ). |
+| `HAS_WBE` (`nicodc_prim_ram_1p`) & `USE_REGFILE` / `CDC_USE_REGFILE` (`nicodc_prim_fifo_async` / `nicodc_host_par_bridge`) | `1'b0` | Optional byte write-enable on 1P SRAM (`ics55_sram_1p_wbe_macro`) and standard-cell DFF async FIFO storage for 1RW-only SRAM targets. |
+| `MBIST_ADDR_DEPTH` (`nicodc_dft_ctrl`) | `32` | Automatically widens `mbist_addr_o` (`8` bits for depth `≤256`, `$clog2(MBIST_ADDR_DEPTH)` otherwise). |
+
+Verify the full fused GPU configuration end-to-end with `bash sim/asic/run_fused_gpu_sim.sh`.

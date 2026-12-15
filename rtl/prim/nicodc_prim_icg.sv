@@ -18,13 +18,13 @@ module nicodc_prim_icg (
 
 `ifdef NICODC_TARGET_ICS55
 `ifdef SYNTHESIS
-    // ICS55 9T SVT Integrated Clock Gating standard cell (negative-level latch + AND)
+    // Official ICS55 9T SVT Integrated Clock Gating standard cell (ICsprout55_SC9T_BASIC_SVT)
     (* dont_touch = "true" *)
-    ics55_9tsvt_icg_x4 u_icg_cell (
-        .CK  (clk_in),
-        .E   (en),
-        .SE  (test_en),
-        .ECK (clk_out)
+    CKGTX4_9TSVT u_icg_cell (
+        .CK (clk_in),
+        .E  (en),
+        .TE (test_en),
+        .Q  (clk_out)
     );
 `else
     logic en_latched;

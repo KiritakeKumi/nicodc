@@ -24,10 +24,11 @@ All CSR accesses are **32-bit aligned, little-endian** transactions over a 64 Ki
 | `0x0700..0x07FF` | `PLANE3` | `FULL` (`NUM_PLANES=4`) | Hardware cursor / top overlay plane |
 | `0x0800..0x08FF` | `COLOR` | All targets | LUT write index/data ports (CRTC & optional per-plane Degamma/Gamma), CRTC 3×3 CTM, 4×4 Bayer dither, scaler coefficient RAM port |
 | `0x1000..0x1FFF` | `QSFP_HDMI_PHY` / `DPI` | Target-dependent | PHY status, I²C master (`I2C_CTRL/STAT/ADDR/REG/WDATA/RDATA`, E-DDC `I2C_EDDC_SEG`), DPI mode control (`DPI_CTRL`), fPLL/oversampling control |
-| `0x2000..0x20FF` | `CRU` | SoC / Standalone ASIC | PLL config/status, software resets (`DC_CORE_RST`, `DISP_OUT_RST`), reset cause |
-| `0x2100..0x21FF` | `SG_DMA` | SoC / Standalone ASIC | Scatter-gather AXI DMA (`DMA_ID`), runtime memory route (`MEM_ROUTE_CFG` at `0x2120`: local VRAM vs. system direct + QoS boost) |
+| `0x2000..0x20FF` | `CRU` | SoC / Standalone ASIC | PLL config/status, software resets (`DC_CORE_RST`, `DISP_OUT_RST`, `GPU_RST`), `GPU_CLK_CTRL` (`0x201C`, enable & `/2` divider), reset cause |
+| `0x2100..0x21FF` | `SG_DMA` | SoC / Standalone ASIC | Scatter-gather AXI DMA (`DMA_ID`, reads `0` when `HAS_SG_DMA=0`), runtime memory route (`MEM_ROUTE_CFG` at `0x2120`: local VRAM vs. system direct + QoS boost) |
 | `0x2200..0x22FF` | `CHIP_SYS` | SoC / Standalone ASIC | Chip ID (`"NI55"`), boot status, AXI watchdog (`WDOG_CTRL`), DFT/MBIST status, SoC bus guard (`SOC_BUS_GUARD_CTRL`) |
 | `0x4000..0x405F` | `MS1768_SHELL` | MS1768 FPGA only | Board shell magic (`"NDSH"`), link/EMIF/I²C status, fallback bar override, PreSICE recal telemetry, bus-master Pull DMA (`"NDMA"`) |
+| `0x8000..0x9FFF` | `EXT_GPU_BAR0` | Standalone ASIC (`HAS_EXT_GPU=1`) | Optional 8 KiB external GPU/accelerator BAR0 aperture (`m_axil_ext_gpu_*`, `[12:0]`), reachable from both Host CSR and JTAG Debug TAP; returns `SLVERR` cleanly while `CRU.RST_CTRL.GPU_RST=1` |
 
 ---
 

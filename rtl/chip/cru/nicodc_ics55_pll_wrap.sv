@@ -38,32 +38,57 @@ module nicodc_ics55_pll_wrap #(
 `ifdef NICODC_TARGET_ICS55
 `ifdef SYNTHESIS
     // =========================================================================
-    // Silicon-verified ICS55 ECOS PLL hard macro instantiation (black-box)
+    // Silicon-verified ICS55 ECOS PLL hard macro instantiation (ics55_ecos_pll PLL_V02p1)
+    // Port contract from openecos-projects/ics55_ecos_pll/verilog/PLL_TOP.blackbox.v:
+    //   FVCO = REFCLK * N * (SELECT ? 2 : 1), CKOUT1 = FVCO / (1 << OD), startup ~15 us.
     // =========================================================================
-    logic pll_macro_clk;
-    logic pll_macro_lock;
-    wire  pll_macro_rst = pll_rst || (!por_n);
-    wire  pll_macro_pd  = ~pll_en;
-    wire  unused_sim_vco = sim_vco_clk;
+    localparam int unsigned CNT_W = (LOCK_CYCLES <= 2) ? 2 : $clog2(LOCK_CYCLES + 1);
+
+    logic             pll_macro_clk;
+    logic             pll_macro_ck2_unused;
+    logic             pll_macro_cktst_unused;
+    logic [CNT_W-1:0] lock_cnt;
+    logic             pll_lock_q;
+
+    wire pll_active_en = pll_en && !pll_rst && por_n;
+    wire [7:0] pll_n   = (fbdiv[7:0] < 8'd17) ? 8'd17 : fbdiv[7:0];
+    wire       pll_sel = fbdiv[8];
+    wire [1:0] pll_od  = (postdiv1 >= 3'd8) ? 2'b11 :
+                         (postdiv1 >= 3'd4) ? 2'b10 :
+                         (postdiv1 >= 3'd2) ? 2'b01 : 2'b00;
+    wire unused_syn_cfg = &{1'b0, refdiv, fbdiv[11:9], frac, frac_en, postdiv2, sim_vco_clk,
+                            pll_macro_ck2_unused, pll_macro_cktst_unused};
+
+    always_ff @(posedge refclk or negedge por_n) begin
+        if (!por_n) begin
+            lock_cnt   <= '0;
+            pll_lock_q <= 1'b0;
+        end else if (!pll_en || pll_rst) begin
+            lock_cnt   <= '0;
+            pll_lock_q <= 1'b0;
+        end else if (lock_cnt < CNT_W'(LOCK_CYCLES - 1)) begin
+            lock_cnt   <= lock_cnt + CNT_W'(1);
+            pll_lock_q <= 1'b0;
+        end else begin
+            pll_lock_q <= 1'b1;
+        end
+    end
 
     (* dont_touch = "true" *)
     PLL_TOP u_ics55_ecos_pll (
-        .REFCLK   (refclk),
-        .RST      (pll_macro_rst),
-        .PD       (pll_macro_pd),
-        .BYPASS   (bypass || test_mode),
-        .REFDIV   (refdiv),
-        .FBDIV    (fbdiv),
-        .FRAC     (frac),
-        .FRAC_EN  (frac_en),
-        .POSTDIV1 (postdiv1),
-        .POSTDIV2 (postdiv2),
-        .CLKOUT   (pll_macro_clk),
-        .LOCK     (pll_macro_lock)
+        .EN     (pll_active_en),
+        .N      (pll_n),
+        .REFCLK (refclk),
+        .BP     (bypass || test_mode),
+        .OD     (pll_od),
+        .SELECT (pll_sel),
+        .CKOUT1 (pll_macro_clk),
+        .CKOUT2 (pll_macro_ck2_unused),
+        .CKTST  (pll_macro_cktst_unused)
     );
 
     assign clk_out  = test_mode ? refclk : pll_macro_clk;
-    assign pll_lock = pll_macro_lock;
+    assign pll_lock = pll_lock_q & (~unused_syn_cfg | 1'b1);
 
 `else
     // =========================================================================

@@ -2,37 +2,39 @@
 // Copyright (c) 2026 Kiritake Kumi
 
 // nicodc_ext_vram_model.sv
-// Behavioral External 16-bit ADMUX Synchronous Burst PSRAM/SSRAM Model for Simulation.
+// Behavioral External 16-bit / 32-bit ADMUX Synchronous Burst PSRAM/SSRAM Model for Simulation.
 // Connects directly to nicodc_vram_stub_ctrl's external pins and supports deterministic
 // wait-state (mem_wait) injection plus direct testbench peek/poke inspection.
 
 module nicodc_ext_vram_model #(
-    parameter int MEM_BYTES = 262144 // 256 KiB behavioral local VRAM
+    parameter int MEM_BYTES  = 262144, // 256 KiB behavioral local VRAM
+    parameter int EXT_DATA_W = 16      // 16 or 32
 ) (
-    input  logic        clk,
-    input  logic        rst_n,
+    input  logic                    clk,
+    input  logic                    rst_n,
 
-    // External 16-bit ADMUX Burst Memory Bus
-    input  logic        mem_cs_n,
-    input  logic        mem_adv_n,
-    input  logic        mem_we_n,
-    input  logic        mem_oe_n,
-    output logic [15:0] mem_dq_in,
-    input  logic [15:0] mem_dq_out,
-    input  logic        mem_dq_oe,
-    input  logic [1:0]  mem_be,
-    output logic        mem_wait,
+    // External 16-bit or 32-bit ADMUX Burst Memory Bus
+    input  logic                    mem_cs_n,
+    input  logic                    mem_adv_n,
+    input  logic                    mem_we_n,
+    input  logic                    mem_oe_n,
+    output logic [EXT_DATA_W-1:0]   mem_dq_in,
+    input  logic [EXT_DATA_W-1:0]   mem_dq_out,
+    input  logic                    mem_dq_oe,
+    input  logic [EXT_DATA_W/8-1:0] mem_be,
+    output logic                    mem_wait,
 
     // Wait-state injection control (0 = no wait, 1 = inject periodic stalls)
-    input  logic        inject_wait_en,
+    input  logic                    inject_wait_en,
 
     // Direct TB Peek/Poke Port (for fast memory pre-load & verification)
-    input  logic        tb_wr_en,
-    input  logic [31:0] tb_addr,
-    input  logic [63:0] tb_wdata,
-    output logic [63:0] tb_rdata
+    input  logic                    tb_wr_en,
+    input  logic [31:0]             tb_addr,
+    input  logic [63:0]             tb_wdata,
+    output logic [63:0]             tb_rdata
 );
     localparam int MEM_AW = $clog2(MEM_BYTES);
+    localparam int BE_W   = EXT_DATA_W / 8;
 
     logic [7:0]  mem [0:MEM_BYTES-1];
     logic [31:0] cur_addr;
@@ -42,12 +44,17 @@ module nicodc_ext_vram_model #(
     // Periodic wait injection during data phases
     assign mem_wait = inject_wait_en && !mem_cs_n && mem_adv_n && (wait_lfsr[1:0] == 2'b11);
 
-    wire [MEM_AW-1:0] eff_addr0 = cur_addr[MEM_AW-1:0];
-    wire [MEM_AW-1:0] eff_addr1 = cur_addr[MEM_AW-1:0] + {{(MEM_AW-1){1'b0}}, 1'b1};
+    logic [EXT_DATA_W-1:0] rd_word_comb;
+    always_comb begin
+        rd_word_comb = {EXT_DATA_W{1'b0}};
+        for (int bi = 0; bi < BE_W; bi = bi + 1) begin
+            rd_word_comb[bi*8 +: 8] = mem[cur_addr[MEM_AW-1:0] + MEM_AW'(bi)];
+        end
+    end
 
     assign mem_dq_in = (!mem_cs_n && mem_adv_n && !mem_dq_oe)
-                     ? {mem[eff_addr1], mem[eff_addr0]}
-                     : 16'h0000;
+                     ? rd_word_comb
+                     : {EXT_DATA_W{1'b0}};
 
     // Direct 64-bit little-endian TB readback
     wire [MEM_AW-1:0] tb_a0 = tb_addr[MEM_AW-1:0] + {{(MEM_AW-3){1'b0}}, 3'd0};
@@ -88,21 +95,29 @@ module nicodc_ext_vram_model #(
             if (mem_cs_n) begin
                 addr_hi_phase <= 1'b0;
             end else if (!mem_adv_n) begin
-                if (!addr_hi_phase) begin
-                    cur_addr[15:0] <= mem_dq_out;
-                    addr_hi_phase  <= 1'b1;
+                if (EXT_DATA_W == 16) begin
+                    if (!addr_hi_phase) begin
+                        cur_addr[15:0] <= mem_dq_out[15:0];
+                        addr_hi_phase  <= 1'b1;
+                    end else begin
+                        cur_addr[31:16] <= mem_dq_out[15:0];
+                        addr_hi_phase   <= 1'b0;
+                    end
                 end else begin
-                    cur_addr[31:16] <= mem_dq_out;
-                    addr_hi_phase   <= 1'b0;
+                    cur_addr      <= 32'(mem_dq_out);
+                    addr_hi_phase <= 1'b0;
                 end
             end else begin
                 addr_hi_phase <= 1'b0;
                 if (!mem_we_n && !mem_wait) begin
-                    if (mem_be[0]) mem[eff_addr0] <= mem_dq_out[7:0];
-                    if (mem_be[1]) mem[eff_addr1] <= mem_dq_out[15:8];
-                    cur_addr <= cur_addr + 32'd2;
+                    for (int bi = 0; bi < BE_W; bi = bi + 1) begin
+                        if (mem_be[bi]) begin
+                            mem[cur_addr[MEM_AW-1:0] + MEM_AW'(bi)] <= mem_dq_out[bi*8 +: 8];
+                        end
+                    end
+                    cur_addr <= cur_addr + 32'(BE_W);
                 end else if (!mem_oe_n && !mem_wait) begin
-                    cur_addr <= cur_addr + 32'd2;
+                    cur_addr <= cur_addr + 32'(BE_W);
                 end
             end
         end

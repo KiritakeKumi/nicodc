@@ -137,6 +137,9 @@ module nicodc_chip_sys_tb_wrap (
     logic [31:0] cru_rdata;
     logic [1:0]  cru_rresp;
 
+    logic        clk_gpu_unused;
+    logic        rst_gpu_n_unused;
+
     nicodc_cru #(
         .PLL_LOCK_CYCLES (16),
         .SIM_USE_EXT_VCO (1'b1)
@@ -154,11 +157,13 @@ module nicodc_chip_sys_tb_wrap (
 
         .clk_core           (clk_core),
         .clk_pix            (clk_pix),
+        .clk_gpu            (clk_gpu_unused),
         .rst_sys_n          (rst_sys_n),
         .rst_core_n         (rst_core_n),
         .rst_disp_n         (rst_disp_n),
         .rst_dma_n          (rst_dma_n),
         .rst_vram_n         (rst_vram_n),
+        .rst_gpu_n          (rst_gpu_n_unused),
 
         .core_pll_locked    (core_pll_locked_o),
         .pix_pll_locked     (pix_pll_locked_o),
@@ -653,6 +658,6 @@ module nicodc_chip_sys_tb_wrap (
 
     wire unused_wrap = &{1'b0, default_pll_clk_unused, dft_scan_en_dist, dft_ema_unused,
                          mbist_phase_unused, mbist_addr_unused, mbist_pattern_unused,
-                         wdog_en_unused, wdog_shift_unused};
+                         wdog_en_unused, wdog_shift_unused, clk_gpu_unused, rst_gpu_n_unused};
 
 endmodule

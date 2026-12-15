@@ -7,11 +7,12 @@ process:
   name: icsprout55
   node_nm: 55
   metal_stack: 1P6M
-  stdcell_lib: ICsprout55_9TSVT_basic
+  stdcell_lib: ICsprout55_SC9T_BASIC_SVT
+  pdk_release: icsprout55-pdk-v2-2026.10.28
   track_height_um: 1.8
-  # Standard 55nm 9T LL-ULP physical calibration metrics
-  nand2_area_um2: 1.62          # 9T (1.8um) x 0.90um typical 55nm 9T NAND2X1
-  dff_area_um2: 8.64            # ~5.3x NAND2 equivalent
+  # Official ICsprout55_SC9T_BASIC_SVT physical calibration metrics (from official LEF/Liberty)
+  nand2_area_um2: 1.44          # Official NAND2X1_9TSVT = 0.80um x 1.80um (9T)
+  dff_area_um2: 9.00            # Official DFFRNQX1_9TSVT = 5.00um x 1.80um (6.25x NAND2)
   dsp_mac18x18_ge: 1650         # Equivalent gates per 18x18 MAC
   alut_to_ge: 8.5               # Empirical Arria 10 ALUT -> ASIC NAND2 GE
   ff_to_ge: 5.5                 # Empirical FF -> ASIC NAND2 GE
@@ -21,13 +22,15 @@ process:
     medium_16kb_64kb: 0.85      # Medium macros (e.g., 1024x97b, 2048x44b)
     large_ge_64kb: 0.60         # Large macros (e.g., 8-line t64k untile buffer)
   hard_macros:
-    ics55_ecos_pll_mm2: 0.024   # 200um x 120um (silicon-verified ICS55 ECOS PLL)
+    ics55_ecos_pll_mm2: 0.024   # Official PLL_TOP (ics55_ecos_pll): 200um x 120um
     por_bgr_mm2: 0.015          # Analog POR + bandgap reference
     efuse_otp_2kb_mm2: 0.030    # 2Kb OTP/eFuse block
     pvt_sensor_mm2: 0.010       # Temperature/voltage monitor
   pad_ring:
-    io_pad_depth_um: 180.0      # Wire-bond IO pad + power ring depth per side
-    io_pad_pitch_um: 55.0       # Minimum wire-bond pad pitch
+    io_pad_lib: IC055L_GPIO3P3V_CDG
+    io_pad_depth_um: 119.5      # Official PDBSDU/PDISDU height from IC055L_GPIO3P3V_CDG_6M.lef (119.5um)
+    io_pad_pitch_um: 50.0       # Realistic linear wire-bond pad pitch (LEF cell width is 30.0um)
+    io_pad_min_width_um: 30.0   # Official PDBSDU/PDISDU LEF width (30.0um, staggered/tight-pitch min)
     seal_ring_margin_um: 40.0   # Scribe/seal ring per side
   mpw_pricing:
     unit_price_cny_per_mm2: 30000
