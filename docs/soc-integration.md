@@ -119,3 +119,29 @@ For co-packaged or shared-die graphics test chips (e.g., pairing `nicodc` with `
 | `MBIST_ADDR_DEPTH` (`nicodc_dft_ctrl`) | `32` | Automatically widens `mbist_addr_o` (`8` bits for depth `≤256`, `$clog2(MBIST_ADDR_DEPTH)` otherwise). |
 
 Verify the full fused GPU configuration end-to-end with `bash sim/asic/run_fused_gpu_sim.sh`.
+
+---
+
+## 8. ICS55 (55 nm) Silicon Area Footprint (`MPW_BASIC` vs. `FULL`)
+
+Reference synthesis figures targeting the open-source **ICsprout 55 nm LL-ULP 1P6M** PDK (`openecos-projects/icsprout55-pdk v2-2026.10.28`, 9T `ICsprout55_SC9T_BASIC_SVT`, `NAND2X1_9TSVT = 1.44 µm²`) with `IC055L_GPIO3P3V_CDG` (`30.0 × 119.5 µm`) and `openecos-projects/ics55_ecos_pll` (`PLL_TOP`, `200 × 120 µm = 0.024 mm²`), synthesized in **Yosys 0.66** at the worst-case setup corner (`ss_v1p08_125c`, `1.08 V`, `125 °C`, `166.7 MHz` target, 0 unmapped cells):
+
+| Configuration | Form Factor | StdCells (Inst) | FFs | StdCell Area (µm²) | Gate Equiv. (GE, `/1.44`) | Logic Core (`@72%`, mm²) | SRAM Macros / Cap. | SRAM Area (mm²) | Hard Macros (mm²) | **Macro Core (mm²)** | **Full Die (`50 µm` / `30 µm` pitch)** |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | :---: |
+| **`MPW_BASIC` SoC Macro (`WB=0`)** | SoC Macro | `78,098` | `13,306` | `312,209.6` | `216.8K` | `0.434` | `15` / `11.81 KiB` | `0.101` | `0.000` | **`0.535`** | — (SoC tile) |
+| **`MPW_BASIC` SoC Macro (`WB=1`)** | SoC Macro | `80,863` | `13,838` | `322,899.1` | `224.2K` | `0.448` | `16` / `12.09 KiB` | `0.104` | `0.000` | **`0.553`** | — (SoC tile) |
+| **`MPW_BASIC` Standalone (`WB=0`, 116-pad)** | Standalone | `89,826` | `16,316` | `361,170.0` | `250.8K` | `0.502` | `20` / `21.06 KiB` | `0.155` | `0.103` | **`0.760`** | `3.129`\* / `1.418`‡ (`2.014`† 88p) |
+| **`MPW_BASIC` Standalone (`WB=1`, 116-pad)** | Standalone | `91,739` | `16,767` | `370,370.2` | `257.2K` | `0.514` | `21` / `21.34 KiB` | `0.159` | `0.103` | **`0.776`** | `3.129`\* / `1.440`‡ (`2.014`† 88p) |
+| **`MPW_BASIC` Full Padring (`WB=1`, 100 IO)** | Full Chip | `92,004` | `16,767` | `370,145.5` | `257.0K` | `0.514` | `21` / `21.34 KiB` | `0.159` | `0.103` | **`0.776`** | `3.129`\* / `1.440`‡ (`76×PDBSDU`+`24×PDISDU`) |
+| **`MPW_BASIC` Fused GPU Shell (`WB=0`, 32b, `HAS_SG_DMA=0`, `HAS_EXT_GPU=1`, `CDC_USE_REGFILE=1`)** | GPU Fusion Base | `87,116` | `16,263` | `354,114.7` | `245.9K` | `0.492` | `15` / `11.81 KiB` | `0.101` | `0.103` | **`0.696`** | Shared die (`94×PDBSDU`+`23×PDISDU` @ 32b) |
+| **`FULL` SoC Macro (`T64K_LB=0`)** | SoC Macro | `252,834` | `37,178` | `1,074,757.0` | `746.4K` | `1.493` | `70` / `74.66 KiB` | `0.486` | `0.000` | **`1.979`** | — (SoC tile) |
+| **`FULL` SoC Macro (`T64K_LB=1`)** | SoC Macro | `248,762` | `37,218` | `1,079,121.2` | `749.4K` | `1.499` | `78` / `82.66 KiB` | `0.581` | `0.000` | **`2.080`** | — (SoC tile) |
+| **`FULL` Standalone (`T64K_LB=0`, 116-pad)** | Standalone | `263,480` | `40,107` | `1,123,406.3` | `780.1K` | `1.560` | `75` / `83.91 KiB` | `0.541` | `0.103` | **`2.204`** | **`3.253`** (core-limited) |
+| **`FULL` Standalone (`T64K_LB=1`, 116-pad)** | Standalone | `260,903` | `40,147` | `1,129,246.9` | `784.2K` | `1.568` | `83` / `91.91 KiB` | `0.636` | `0.103` | **`2.307`** | **`3.378`** (core-limited) |
+
+> **Area & Die Calculation Notes**:
+> - **Hard macros (`0.103 mm²` on Standalone)**: `2 × PLL_TOP` (`0.048 mm²`) + `1 × ics55_efuse_64x32` (`0.030 mm²`) + `POR/BGR` (`0.015 mm²`) + `PVT` (`0.010 mm²`).
+> - **\*** **116-pad linear `50 µm` wire-bond pitch**: `29 pads/side × 50 µm = 1,450 µm` inner cavity + `2 × (119.5 µm IO depth + 40 µm seal ring) = 319 µm` → `1.769 × 1.769 mm = 3.129 mm²` (pad-limited for `MPW_BASIC`).
+> - **†** **88-pad compact standalone (`12b DDR DPI` + `SYS_DIRECT`, no external VRAM)**: `22 pads/side × 50 µm + 319 µm` → `1.419 × 1.419 mm = 2.014 mm²`.
+> - **‡** **116-pad staggered `30 µm` LEF pad width**: Core-limited at `1.418–1.440 mm²` for `MPW_BASIC`; `FULL` is core-limited at `3.253–3.378 mm²` regardless of pitch.
+> - **LUT SRAM consolidation**: The `12` (`MPW_BASIC`) / `60` (`FULL`) `128 × 12b` LUT instances can be physically merged 3:1 into `4` / `20` `128 × 36b` SRAM macros during backend SRAM compilation to further reduce SRAM macro overhead.

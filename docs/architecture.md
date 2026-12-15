@@ -68,6 +68,8 @@ This document summarizes the hardware architecture of the `nicodc` display contr
 | `HAS_T64K_LINEBUF` | `0` (FPGA) / `1` (ASIC) | `0` | `0` uses a compact 64 B mini-cache; `1` enables multi-line untile buffering |
 | `PREFETCH_DEPTH` | 256 (FPGA) / 512 (ASIC) | 512 | Per-plane 64-bit read prefetch FIFO depth |
 | `HAS_QSFP_PHY` / `HAS_DPI_OUT` | Platform-selected | `0` / `1` | Selects TMDS/QSFP or Parallel DPI output control hooks |
+| **ICS55 (55 nm) SoC Macro Area** | **`1.979–2.080 mm²`** (`746K–749K GE`, `74.7–82.7 KiB` SRAM) | **`0.535–0.553 mm²`** (`217K–224K GE`, `11.8–12.1 KiB` SRAM) | Yosys 0.66 + `icsprout55-pdk` (`ss_v1p08_125c`, `@72%` util); see [`docs/soc-integration.md` §8](soc-integration.md#8-ics55-55-nm-silicon-area-footprint-mpw_basic-vs-full) |
+| **ICS55 (55 nm) Standalone Core / Die** | **`2.204–2.307 mm²` core** (`3.253–3.378 mm²` 116-pad die) | **`0.760–0.776 mm²` core** (`1.42–3.13 mm²` die, pitch-dep.) | Includes `2× PLL_TOP`, eFuse, JTAG, DFT, Host Bridge, Xbar, SG-DMA |
 
 ---
 

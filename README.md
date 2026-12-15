@@ -23,6 +23,9 @@ It exists as a sister project of nicogpu, used to work with nicogpu to implement
   - **MS1768 FPGA PCIe Card**: Gen3 x4 PCIe Endpoint (`1172:DC01`, Class `0x038000`), BAR0 CRA/MSI IRQ, BAR2 64 KiB CSR, BAR4 256 MiB direct-mapped DDR4-2133 ECC VRAM, bus-master Pull DMA, and cold-boot Arria 10 PreSICE transceiver self-recalibration (`nicodc_pcie_recal`).
   - **SoC Macro (`rtl/soc/`)**: Plug-and-play AXI4-Lite or APB3/APB4 wrapper (`nicodc_soc_macro` / `nicodc_soc_macro_apb`) with AXI burst-limiting & watchdog bus guard (`nicodc_axi_bus_guard`).
   - **Standalone Chip Subsystem (`rtl/subsys/`, `rtl/chip/`)**: Crossbar (with optional 64-bit external GPU AXI4 master slot & prunable SG-DMA), host PCIe/parallel bridge (with external IRQ aggregation and regfile CDC FIFO option), parameterized 16/32-bit ADMUX external VRAM padring, unified `0x8000..0x9FFF` external GPU BAR0 window (Host + JTAG reachable), CRU with independent GPU clock/reset, OTP boot, JTAG debug, and DFT/MBIST/ICG primitives.
+  - **ICS55 (55 nm) Silicon Footprint (`icsprout55-pdk`, `ss_v1p08_125c`, `@72%` util)**:
+    - `MPW_BASIC`: **`0.535–0.553 mm²`** SoC macro (`78.1K–80.9K` StdCells / `217K–224K GE`, `11.8–12.1 KiB` SRAM); **`0.760–0.776 mm²`** standalone core (`1.42–3.13 mm²` full die depending on pad count & bond pitch); **`0.696 mm²`** fused GPU shell core (`HAS_EXT_GPU=1, HAS_SG_DMA=0`).
+    - `FULL`: **`1.979–2.080 mm²`** SoC macro (`248.8K–252.8K` StdCells / `746K–749K GE`, `74.7–82.7 KiB` SRAM); **`2.204–2.307 mm²`** standalone core (**`3.253–3.378 mm²`** 116-pad die, core-limited). See [`docs/soc-integration.md`](docs/soc-integration.md#8-ics55-55-nm-silicon-area-footprint-mpw_basic-vs-full) for the full breakdown.
   - **Bit-Exact Verification**: C++17 golden model (`model/`) cross-checked pixel-for-pixel and CRC-for-CRC against SystemVerilog RTL in Verilator (`sim/`).
 
 ## Repository Layout
